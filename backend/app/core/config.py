@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +33,15 @@ class Settings(BaseSettings):
         if not value:
             raise ValueError("Embedding model and device settings cannot be empty")
         return value
+
+    @model_validator(mode="after")
+    def reject_default_production_secret(self) -> "Settings":
+        if (
+            self.app_env.casefold() == "production"
+            and self.secret_key == "development-only-secret-key-change-me"
+        ):
+            raise ValueError("Production requires an explicit, non-development SECRET_KEY")
+        return self
 
     @field_validator("cors_origins", mode="before")
     @classmethod

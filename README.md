@@ -43,6 +43,9 @@ For a PostgreSQL/Redis development environment:
 docker compose up --build
 ```
 
+Compose runs the Alembic migrations once before starting the API and worker. The first BGE
+request downloads the model lazily into the persistent `huggingface_cache` volume.
+
 ## Verification
 
 ```bash

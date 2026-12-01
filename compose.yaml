@@ -24,26 +24,41 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-development-only-secret-key-change-me}
+      DATABASE_URL: postgresql+psycopg://hireflow:hireflow@db:5432/hireflow
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      APP_ENV: development
+      APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:-development-only-secret-key-change-me}
       DATABASE_URL: postgresql+psycopg://hireflow:hireflow@db:5432/hireflow
       REDIS_URL: redis://redis:6379/0
       CORS_ORIGINS: http://localhost:5173
       PRIVATE_STORAGE_ROOT: /data/resumes
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     ports:
       - "8000:8000"
     volumes:
       - resume_data:/data/resumes
+      - huggingface_cache:/home/hireflow/.cache/huggingface
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 10s
@@ -56,18 +71,19 @@ services:
       dockerfile: backend/Dockerfile
     command: ["celery", "-A", "backend.app.tasks.celery_app", "worker", "--loglevel=INFO"]
     environment:
-      APP_ENV: development
+      APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:-development-only-secret-key-change-me}
       DATABASE_URL: postgresql+psycopg://hireflow:hireflow@db:5432/hireflow
       REDIS_URL: redis://redis:6379/0
       PRIVATE_STORAGE_ROOT: /data/resumes
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     volumes:
       - resume_data:/data/resumes
+      - huggingface_cache:/home/hireflow/.cache/huggingface
 
   web:
     build:
@@ -83,4 +99,5 @@ volumes:
   postgres_data:
   redis_data:
   resume_data:
+  huggingface_cache:
 

@@ -9,7 +9,7 @@ copy .env.example .env
 docker compose up --build
 ```
 
-Services expose the web app on 5173 and API on 8000. PostgreSQL and Redis remain on the internal Compose network. The API waits for database health, applies migrations explicitly during release, and must not depend on automatic `create_all` behavior.
+Services expose the web app on 5173 and API on 8000. PostgreSQL and Redis remain on the internal Compose network. A one-shot migration service waits for database health and applies migrations before the API and worker start; application processes do not depend on automatic `create_all` behavior.
 
 ## Release procedure
 
