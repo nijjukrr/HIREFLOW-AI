@@ -1,0 +1,428 @@
+import enum
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.app.db.session import Base
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Role(enum.StrEnum):
+    owner = "owner"
+    admin = "admin"
+    recruiter = "recruiter"
+    reviewer = "reviewer"
+
+
+class ResumeStatus(enum.StrEnum):
+    queued = "queued"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+
+
+class CriterionCategory(enum.StrEnum):
+    skill = "skill"
+    experience = "experience"
+    education = "education"
+    project = "project"
+    technical = "technical"
+    domain = "domain"
+
+
+class EvidenceState(enum.StrEnum):
+    demonstrated = "demonstrated"
+    partially_demonstrated = "partially_demonstrated"
+    not_evidenced = "not_evidenced"
+    requires_human_verification = "requires_human_verification"
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(160))
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    full_name: Mapped[str] = mapped_column(String(160))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("user_id", "organization_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[Role] = mapped_column(Enum(Role), default=Role.recruiter)
+    user: Mapped[User] = relationship()
+    organization: Mapped[Organization] = relationship()
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    location: Mapped[str | None] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="draft")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    criteria_configurations: Mapped[list["EvaluationConfiguration"]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    display_name: Mapped[str] = mapped_column(String(200), default="Processing resume")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    documents: Mapped[list["ResumeDocument"]] = relationship(
+        back_populates="candidate", cascade="all, delete-orphan"
+    )
+
+
+class ResumeDocument(Base):
+    __tablename__ = "resume_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    candidate: Mapped[Candidate] = relationship(back_populates="documents")
+    versions: Mapped[list["ResumeVersion"]] = relationship(
+        back_populates="document", cascade="all, delete-orphan"
+    )
+
+
+class ResumeVersion(Base):
+    __tablename__ = "resume_versions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "content_hash", name="uq_resume_org_hash"),
+        UniqueConstraint("document_id", "version_number", name="uq_resume_document_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_documents.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer)
+    original_filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str] = mapped_column(String(500))
+    status: Mapped[ResumeStatus] = mapped_column(
+        Enum(ResumeStatus, name="resume_status"), default=ResumeStatus.queued, index=True
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    document: Mapped[ResumeDocument] = relationship(back_populates="versions")
+    profiles: Mapped[list["CandidateProfileVersion"]] = relationship(
+        back_populates="resume_version", cascade="all, delete-orphan"
+    )
+    events: Mapped[list["ResumeProcessingEvent"]] = relationship(
+        back_populates="resume_version", cascade="all, delete-orphan"
+    )
+
+
+class CandidateProfileVersion(Base):
+    __tablename__ = "candidate_profile_versions"
+    __table_args__ = (
+        UniqueConstraint("resume_version_id", "schema_version", name="uq_profile_resume_schema"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="CASCADE"), index=True
+    )
+    schema_version: Mapped[str] = mapped_column(String(32), default="1.0")
+    extractor_name: Mapped[str] = mapped_column(String(80))
+    profile_data: Mapped[dict[str, object]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    resume_version: Mapped[ResumeVersion] = relationship(back_populates="profiles")
+    evidence_spans: Mapped[list["EvidenceSpan"]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan"
+    )
+
+
+class EvidenceSpan(Base):
+    __tablename__ = "evidence_spans"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="CASCADE"), index=True
+    )
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("candidate_profile_versions.id", ondelete="CASCADE"), index=True
+    )
+    field_path: Mapped[str] = mapped_column(String(200))
+    page_number: Mapped[int] = mapped_column(Integer)
+    snippet: Mapped[str] = mapped_column(String(500))
+    start_offset: Mapped[int] = mapped_column(Integer)
+    end_offset: Mapped[int] = mapped_column(Integer)
+    uncertainty: Mapped[float] = mapped_column(Float)
+    profile: Mapped[CandidateProfileVersion] = relationship(back_populates="evidence_spans")
+
+
+class ResumeProcessingEvent(Base):
+    __tablename__ = "resume_processing_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[ResumeStatus] = mapped_column(Enum(ResumeStatus, name="resume_event_status"))
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    resume_version: Mapped[ResumeVersion] = relationship(back_populates="events")
+
+
+class EvaluationConfiguration(Base):
+    __tablename__ = "evaluation_configurations"
+    __table_args__ = (
+        UniqueConstraint("job_id", "version", name="uq_evaluation_config_job_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    job: Mapped[Job] = relationship(back_populates="criteria_configurations")
+    criteria: Mapped[list["EvaluationCriterion"]] = relationship(
+        back_populates="configuration",
+        cascade="all, delete-orphan",
+        order_by="EvaluationCriterion.created_at",
+    )
+
+
+class EvaluationCriterion(Base):
+    __tablename__ = "evaluation_criteria"
+    __table_args__ = (
+        UniqueConstraint("configuration_id", "criterion_key", name="uq_config_criterion_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    configuration_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_configurations.id", ondelete="CASCADE"), index=True
+    )
+    criterion_key: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    category: Mapped[CriterionCategory] = mapped_column(
+        Enum(CriterionCategory, name="criterion_category")
+    )
+    weight: Mapped[float] = mapped_column(Float)
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    terms: Mapped[list[str]] = mapped_column(JSON)
+    related_terms: Mapped[list[str]] = mapped_column(JSON)
+    minimum_years: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    configuration: Mapped[EvaluationConfiguration] = relationship(back_populates="criteria")
+
+
+class CandidateEvaluation(Base):
+    __tablename__ = "candidate_evaluations"
+    __table_args__ = (
+        UniqueConstraint(
+            "candidate_id",
+            "job_id",
+            "configuration_id",
+            "resume_version_id",
+            "engine_version",
+            name="uq_reproducible_candidate_evaluation",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    configuration_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_configurations.id", ondelete="RESTRICT"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="RESTRICT"), index=True
+    )
+    engine_version: Mapped[str] = mapped_column(String(80))
+    embedding_model: Mapped[str] = mapped_column(String(120))
+    total_score: Mapped[float | None] = mapped_column(Float)
+    evidence_coverage: Mapped[float] = mapped_column(Float)
+    latency_ms: Mapped[float] = mapped_column(Float)
+    quality_metrics: Mapped[dict[str, object]] = mapped_column(JSON)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    assessments: Mapped[list["CriterionAssessment"]] = relationship(
+        back_populates="evaluation", cascade="all, delete-orphan"
+    )
+
+
+class CriterionAssessment(Base):
+    __tablename__ = "criterion_assessments"
+    __table_args__ = (
+        UniqueConstraint("evaluation_id", "criterion_id", name="uq_evaluation_criterion"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    evaluation_id: Mapped[str] = mapped_column(
+        ForeignKey("candidate_evaluations.id", ondelete="CASCADE"), index=True
+    )
+    criterion_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_criteria.id", ondelete="RESTRICT"), index=True
+    )
+    original_state: Mapped[EvidenceState] = mapped_column(
+        Enum(EvidenceState, name="evidence_state")
+    )
+    original_score: Mapped[float | None] = mapped_column(Float)
+    uncertainty: Mapped[float] = mapped_column(Float)
+    explanation: Mapped[str] = mapped_column(Text)
+    match_method: Mapped[str] = mapped_column(String(80))
+    semantic_similarity: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    evaluation: Mapped[CandidateEvaluation] = relationship(back_populates="assessments")
+    criterion: Mapped[EvaluationCriterion] = relationship()
+    evidence: Mapped[list["AssessmentEvidence"]] = relationship(
+        back_populates="assessment", cascade="all, delete-orphan"
+    )
+    reviews: Mapped[list["AssessmentReview"]] = relationship(
+        back_populates="assessment", cascade="all, delete-orphan"
+    )
+
+
+class AssessmentEvidence(Base):
+    __tablename__ = "assessment_evidence"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    assessment_id: Mapped[str] = mapped_column(
+        ForeignKey("criterion_assessments.id", ondelete="CASCADE"), index=True
+    )
+    evidence_span_id: Mapped[str] = mapped_column(
+        ForeignKey("evidence_spans.id", ondelete="RESTRICT"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="RESTRICT"), index=True
+    )
+    field_path: Mapped[str] = mapped_column(String(200))
+    page_number: Mapped[int] = mapped_column(Integer)
+    snippet: Mapped[str] = mapped_column(String(500))
+    start_offset: Mapped[int] = mapped_column(Integer)
+    end_offset: Mapped[int] = mapped_column(Integer)
+    match_type: Mapped[str] = mapped_column(String(40))
+    similarity: Mapped[float | None] = mapped_column(Float)
+    assessment: Mapped[CriterionAssessment] = relationship(back_populates="evidence")
+
+
+class AssessmentReview(Base):
+    __tablename__ = "assessment_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    assessment_id: Mapped[str] = mapped_column(
+        ForeignKey("criterion_assessments.id", ondelete="CASCADE"), index=True
+    )
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    corrected_state: Mapped[EvidenceState | None] = mapped_column(
+        Enum(EvidenceState, name="corrected_evidence_state")
+    )
+    corrected_score: Mapped[float | None] = mapped_column(Float)
+    marked_for_verification: Mapped[bool] = mapped_column(Boolean, default=False)
+    comment: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    assessment: Mapped[CriterionAssessment] = relationship(back_populates="reviews")

@@ -1,0 +1,248 @@
+export type User = {
+  id: string;
+  email: string;
+  full_name: string;
+  organization_id: string;
+  organization_name: string;
+  role: string;
+};
+
+export type Job = {
+  id: string;
+  title: string;
+  location: string | null;
+  description: string;
+  status: "draft" | "open" | "paused" | "closed";
+  created_at: string;
+  updated_at: string;
+};
+
+export type EvidenceReference = {
+  page_number: number;
+  source_kind: "pdf_page" | "docx_logical_page";
+  snippet: string;
+  start_offset: number;
+  end_offset: number;
+};
+
+export type ExtractedField = {
+  value: string;
+  uncertainty: number;
+  evidence: EvidenceReference;
+};
+
+export type CandidateProfile = {
+  schema_version: "1.0";
+  full_name: ExtractedField | null;
+  email: ExtractedField | null;
+  phone: ExtractedField | null;
+  skills: Array<{ name: string; uncertainty: number; evidence: EvidenceReference }>;
+  experience: Array<{
+    title: string | null;
+    organization: string | null;
+    period: string | null;
+    summary: string;
+    uncertainty: number;
+    evidence: EvidenceReference;
+  }>;
+  education: Array<{ qualification: string; uncertainty: number; evidence: EvidenceReference }>;
+  projects: Array<{
+    name: string;
+    summary: string;
+    uncertainty: number;
+    evidence: EvidenceReference;
+  }>;
+  safety_flags: string[];
+};
+
+export type ProcessingEvent = {
+  status: "queued" | "processing" | "completed" | "failed";
+  attempt: number;
+  message: string;
+  created_at: string;
+};
+
+export type ResumeVersion = {
+  id: string;
+  version_number: number;
+  original_filename: string;
+  media_type: string;
+  size_bytes: number;
+  status: "queued" | "processing" | "completed" | "failed";
+  attempt_count: number;
+  max_attempts: number;
+  page_count: number | null;
+  error_code: string | null;
+  last_error: string | null;
+  created_at: string;
+  processed_at: string | null;
+  events: ProcessingEvent[];
+};
+
+export type CandidateSummary = {
+  id: string;
+  display_name: string;
+  status: ResumeVersion["status"];
+  resume_version: number;
+  updated_at: string;
+};
+
+export type CandidateDetail = {
+  id: string;
+  display_name: string;
+  created_at: string;
+  updated_at: string;
+  profile: CandidateProfile | null;
+  resume_history: ResumeVersion[];
+};
+
+export type EvidenceState =
+  | "demonstrated"
+  | "partially_demonstrated"
+  | "not_evidenced"
+  | "requires_human_verification";
+
+export type Criterion = {
+  id: string;
+  name: string;
+  description: string;
+  category: "skill" | "experience" | "education" | "project" | "technical" | "domain";
+  weight: number;
+  normalized_weight: number;
+  is_required: boolean;
+  terms: string[];
+  related_terms: string[];
+  minimum_years: number | null;
+};
+
+export type CriteriaConfiguration = {
+  id: string;
+  job_id: string;
+  version: number;
+  checksum: string;
+  total_weight: number;
+  criteria: Criterion[];
+  created_at: string;
+};
+
+export type AssessmentEvidence = {
+  id: string;
+  resume_version_id: string;
+  field_path: string;
+  page_number: number;
+  snippet: string;
+  start_offset: number;
+  end_offset: number;
+  match_type: string;
+  similarity: number | null;
+};
+
+export type AssessmentReview = {
+  id: string;
+  reviewer_id: string;
+  corrected_state: EvidenceState | null;
+  corrected_score: number | null;
+  marked_for_verification: boolean;
+  comment: string;
+  created_at: string;
+};
+
+export type Assessment = {
+  id: string;
+  criterion_id: string;
+  criterion_name: string;
+  criterion_description: string;
+  category: Criterion["category"];
+  weight: number;
+  normalized_weight: number;
+  is_required: boolean;
+  original_state: EvidenceState;
+  original_score: number | null;
+  effective_state: EvidenceState;
+  effective_score: number | null;
+  uncertainty: number;
+  explanation: string;
+  match_method: string;
+  semantic_similarity: number | null;
+  evidence: AssessmentEvidence[];
+  reviews: AssessmentReview[];
+};
+
+export type Evaluation = {
+  id: string;
+  job_id: string;
+  job_title: string;
+  candidate_id: string;
+  candidate_name: string;
+  criteria_version: number;
+  criteria_checksum: string;
+  engine_version: string;
+  embedding_model: string;
+  total_score: number | null;
+  evidence_coverage: number;
+  latency_ms: number;
+  quality_metrics: Record<string, unknown>;
+  created_at: string;
+  assessments: Assessment[];
+};
+
+export type EvaluationSummary = Pick<
+  Evaluation,
+  "id" | "job_id" | "candidate_id" | "candidate_name" | "total_score" | "evidence_coverage" | "criteria_version" | "created_at"
+>;
+
+export type Comparison = {
+  job_id: string;
+  job_title: string;
+  disclaimer: string;
+  criteria: Array<{
+    criterion_id: string;
+    criterion_name: string;
+    weight: number;
+    candidates: Array<{
+      candidate_id: string;
+      candidate_name: string;
+      state: EvidenceState;
+      score: number | null;
+      explanation: string;
+      evidence: AssessmentEvidence[];
+    }>;
+  }>;
+};
+
+const API_URL = import.meta.env.VITE_API_URL ?? "";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = localStorage.getItem("hireflow_token");
+  const response = await fetch(`${API_URL}/api/v1${path}`, {
+    ...init,
+    headers: {
+      ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ detail: "Request failed" }));
+    const detail = body.detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : typeof detail?.message === "string"
+          ? detail.message
+          : "Request failed";
+    throw new ApiError(message, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+

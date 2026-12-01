@@ -1,0 +1,40 @@
+# AI evaluation strategy
+
+M3 includes an eight-case synthetic regression reference set. On 1 December 2026 it measured 100% state accuracy, 100% macro precision, 100% macro recall, 100% evidence-support rate, and 0% unsupported-claim rate. These are deterministic CI regression results on deliberately small synthetic cases, not estimates of real-world hiring accuracy. Production quality remains **not measured** until a locked, licensed, independently reviewed dataset is run.
+
+Two local browser-E2E evaluations using SQLite and the offline fallback measured 11.698–14.642 ms engine latency (13.170 ms mean). This excludes resume processing and network/UI time and is not a production benchmark.
+
+## M3 evaluation contract
+
+- Deterministic exact and recruiter-configured related-term rules are authoritative.
+- The versioned sentence-transformer adapter retrieves potentially relevant spans when its optional dependency/model is available; an explicitly identified token-hash fallback supports offline CI. Similarity alone always becomes `requires_human_verification`.
+- Positive claims must cite an immutable resume-version snapshot with page, character offsets, and snippet.
+- `not_evidenced` is unscored. The total score is calculated only over evidenced criteria, while evidence coverage exposes how much configured weight was scored.
+- Conflicting or duration-ambiguous evidence is unscored and routed to a recruiter.
+- Re-running the same job, criteria checksum, resume version, and engine version returns the same stored result.
+- Recruiter corrections append audit records and never overwrite the original engine state.
+
+## Dataset design
+
+Use synthetic resumes and answers plus an appropriately licensed, consented evaluation set. Split development and locked test sets. Human reference labels require two trained reviewers, documented adjudication, explicit ambiguity, and per-criterion evidence spans. Store dataset/version/license and never mix real applicant data into benchmarks by default.
+
+## Metrics
+
+- **Extraction:** field precision/recall/F1, exact/normalized match, source-span correctness, schema failure rate.
+- **Evidence:** state macro-F1, evidence-support rate, citation precision/recall, unsupported-claim rate, human-verification recall, calibration by uncertainty bucket.
+- **Matching:** nDCG or pairwise agreement only against human-reviewed relevance labels; never translate relevance into a hiring decision.
+- **Interview:** approved-scope adherence, follow-up relevance, transcript word error rate on consented/synthetic audio, rubric evidence support, interruption recovery.
+- **Operations:** end-to-end and provider latency percentiles, retry/failure rate, tokens/audio duration, estimated/actual cost, cache hit rate.
+
+## Run contract
+
+Each run freezes dataset, code commit, prompt, schema, provider/model, embedding/retrieval, criteria, taxonomy, parameters, and random seed where supported. Results include numerator/denominator, confidence interval where appropriate, slice breakdowns, raw error samples, and known limitations. A failed or partial run is visibly labeled and cannot replace a baseline.
+
+## Release gates
+
+Initial numeric thresholds are not invented. The first locked baseline establishes distributions; product owners then approve thresholds based on risk and error review. Non-negotiable gates are zero schema-invalid persisted outputs, zero autonomous rejections, evidence attached to every positive claim, and safe conversion of unresolved ambiguity to human verification.
+
+## Continuous evaluation
+
+Run compact regression cases in CI and the complete locked suite before a provider/model/prompt/retrieval change. Production monitoring tracks drift signals and human correction patterns without treating recruiter behavior as unquestioned ground truth.
+

@@ -1,0 +1,36 @@
+from functools import lru_cache
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "HireFlow AI"
+    app_env: str = "development"
+    api_v1_prefix: str = "/api/v1"
+    secret_key: str = "development-only-secret-key-change-me"
+    access_token_expire_minutes: int = 30
+    database_url: str = "sqlite:///./hireflow.db"
+    redis_url: str = "redis://localhost:6379/0"
+    private_storage_root: str = "./private-storage"
+    max_resume_size_bytes: int = 10 * 1024 * 1024
+    max_resume_pages: int = 100
+    max_docx_uncompressed_bytes: int = 50 * 1024 * 1024
+    resume_max_attempts: int = 3
+    task_always_eager: bool = False
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_origins(cls, value: object) -> object:
+        if isinstance(value, str) and not value.startswith("["):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
