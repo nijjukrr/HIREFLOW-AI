@@ -41,6 +41,12 @@ flowchart LR
 
 The `evaluations` module now contains four explicit boundaries: immutable criteria versioning, a replaceable embedding provider, tenant/resume-scoped evidence retrieval, and deterministic assessment rules. API responses expose the criteria checksum plus engine and embedding versions. An evaluation snapshots citations and stores original findings; recruiter reviews append effective-state corrections. Semantic retrieval is subordinate to deterministic rules and cannot independently establish a qualification.
 
+#### M3.1 embedding providers
+
+`BAAI/bge-small-en-v1.5` is the default 384-dimensional semantic provider. Criteria use the exact BGE query instruction while evidence spans are embedded without that instruction. `sentence-transformers/all-MiniLM-L6-v2` remains selectable for compatibility, and the deterministic hash provider is reserved for explicit offline/test configuration. All transformer models load lazily on CPU by default and are cached per process and configuration.
+
+Evaluations persist the embedding model identifier, but HireFlow currently computes retrieval vectors on demand and does not persist an embedding index. Changing providers therefore requires no database migration or stored-vector regeneration today. Any future persisted index must be partitioned/versioned by provider and model and regenerated when either changes.
+
 ### M2 implementation
 
 `POST /candidates/resumes` validates a bounded in-memory upload before it receives a private opaque storage key. The API commits candidate/document/version metadata and a queued event, then dispatches a Celery task. API and worker share the same non-public storage mount. The worker transitions `queued -> processing -> completed|failed`, records every attempt, retries transient failures with bounded exponential delay, and validates the resulting profile against a strict Pydantic schema before persistence. Permanent parser/schema failures do not retry.

@@ -77,7 +77,7 @@ class EvidenceRetriever:
                 )
             )
         )
-        query_vector = self.embeddings.embed(" ".join([description, *terms, *related_terms]))
+        query_vector = self.embeddings.embed_query(" ".join([description, *terms, *related_terms]))
         prefixes = CATEGORY_PREFIXES[category]
         results: list[RetrievedEvidence] = []
         for span in spans:
@@ -85,7 +85,9 @@ class EvidenceRetriever:
                 continue
             exact = tuple(term for term in terms if contains_term(span.snippet, term))
             related = tuple(term for term in related_terms if contains_term(span.snippet, term))
-            similarity = cosine_similarity(query_vector, self.embeddings.embed(span.snippet))
+            similarity = cosine_similarity(
+                query_vector, self.embeddings.embed_document(span.snippet)
+            )
             relevant_field = span.field_path.startswith(prefixes)
             if exact:
                 match_type = "exact"

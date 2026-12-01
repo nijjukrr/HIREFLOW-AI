@@ -31,7 +31,7 @@ dev = [
   "ruff>=0.9,<1",
 ]
 semantic = [
-  "sentence-transformers>=3.4,<6",
+  "sentence-transformers>=6.3,<7",
 ]
 
 [tool.hatch.build.targets.wheel]

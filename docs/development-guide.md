@@ -15,6 +15,48 @@ Copy `.env.example` to `.env`. Use a random 32+ byte `SECRET_KEY`. Production re
 
 Set `PRIVATE_STORAGE_ROOT` to a directory mounted by both API and worker. Use `TASK_ALWAYS_EAGER=true` only for tests or single-process development. Normal operation requires Redis and `celery -A backend.app.tasks.celery_app worker --loglevel=INFO`.
 
+### Semantic embeddings
+
+Install the optional semantic runtime alongside development tools:
+
+```bash
+python -m pip install -e ".[dev,semantic]"
+```
+
+The semantic extra uses Sentence Transformers 6.3+, whose published package metadata supports the repository's Python 3.14 development runtime.
+
+The default configuration is:
+
+```dotenv
+EMBEDDING_PROVIDER=bge
+EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+EMBEDDING_DEVICE=cpu
+```
+
+MiniLM remains available:
+
+```dotenv
+EMBEDDING_PROVIDER=minilm
+EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+EMBEDDING_DEVICE=cpu
+```
+
+Offline deterministic tests must opt in explicitly:
+
+```dotenv
+EMBEDDING_PROVIDER=hash
+EMBEDDING_MODEL=deterministic-token-hash-embedding-v1
+EMBEDDING_DEVICE=cpu
+```
+
+Creating the provider does not import Sentence Transformers or download a model. The first semantic embedding request downloads the configured model when it is absent from the Hugging Face cache. To download BGE deliberately before starting the service:
+
+```bash
+python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5', device='cpu')"
+```
+
+Subsequent execution can use the local Hugging Face cache offline. Configure the standard Hugging Face cache environment variables when the cache must live on a persistent volume. A missing dependency, inaccessible model, or invalid model output raises an actionable error; production never falls back silently. The provider is cached per provider/model/device configuration, so a process loads one model instance rather than one per request. Model initialization and inference calls are lock-protected for safe shared use within the process; batch embedding is a future optimization.
+
 ## Commands
 
 ```bash

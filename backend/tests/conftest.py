@@ -5,6 +5,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough"
 os.environ["TASK_ALWAYS_EAGER"] = "true"
 os.environ["PRIVATE_STORAGE_ROOT"] = tempfile.mkdtemp(prefix="hireflow-test-storage-")
+os.environ["EMBEDDING_PROVIDER"] = "hash"
 
 import pymupdf
 import pytest

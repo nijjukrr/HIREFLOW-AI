@@ -7,7 +7,7 @@ Two local browser-E2E evaluations using SQLite and the offline fallback measured
 ## M3 evaluation contract
 
 - Deterministic exact and recruiter-configured related-term rules are authoritative.
-- The versioned sentence-transformer adapter retrieves potentially relevant spans when its optional dependency/model is available; an explicitly identified token-hash fallback supports offline CI. Similarity alone always becomes `requires_human_verification`.
+- The versioned BGE-small adapter retrieves potentially relevant spans using asymmetric query/document encoding; MiniLM remains selectable and an explicitly configured token-hash provider supports offline CI. Similarity alone always becomes `requires_human_verification`, and a configured semantic provider never degrades silently to another provider.
 - Positive claims must cite an immutable resume-version snapshot with page, character offsets, and snippet.
 - `not_evidenced` is unscored. The total score is calculated only over evidenced criteria, while evidence coverage exposes how much configured weight was scored.
 - Conflicting or duration-ambiguous evidence is unscored and routed to a recruiter.

@@ -44,6 +44,10 @@ Browser E2E used two synthetic candidates and verified: owner sign-in; versioned
 
 The two local E2E evaluations recorded 11.698 ms minimum, 13.170 ms mean, and 14.642 ms maximum engine latency on SQLite with the deterministic offline embedding fallback. This sample is too small for a performance claim and excludes upload/extraction and browser time.
 
+## M3.1 embedding integration - 1 December 2026
+
+The pre-change backend baseline was 41 passing tests at 91% coverage with Ruff passing. Frontend dependencies were absent from the fresh clone and restored with `npm ci`. After M3.1, 54 backend tests passed at 92% coverage, Ruff passed, 7 frontend tests passed, the TypeScript/Vite production build passed, and npm audit reported zero vulnerabilities. M3.1 tests mock BGE lifecycle/output behavior and exercise the retrieval contract without downloading the model. Actual BGE inference and model-download behavior remain explicitly unverified until the optional semantic dependencies and model artifact are installed.
+
 ## Unverified infrastructure
 
 Docker is not installed in the development environment. PostgreSQL migrations/constraints, Redis broker transport, multi-process shared-volume behavior, production container startup, malware scanning, production embedding/model integration, and a licensed real-world accuracy benchmark were not verified and must remain explicit deployment gates.

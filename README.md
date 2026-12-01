@@ -21,7 +21,7 @@ Requirements: Python 3.12-3.14, Node 24+, npm 11+, and optionally Docker Desktop
 ```bash
 python -m venv .venv
 .venv/Scripts/activate
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,semantic]"
 copy .env.example .env
 alembic upgrade head
 uvicorn backend.app.main:app --reload
@@ -55,7 +55,7 @@ npm test
 
 The API and worker must share `PRIVATE_STORAGE_ROOT`. Development can set `TASK_ALWAYS_EAGER=true`; production must keep it false and run the Celery worker. Files are never served by the web container or exposed through a public API route.
 
-M3 prefers the optional `sentence-transformers/all-MiniLM-L6-v2` semantic adapter when installed with `pip install -e ".[semantic]"`. A deterministic token-hash fallback keeps offline tests reproducible; its model ID is persisted so fallback results cannot be confused with production semantic results. Neither embedding is proof of candidate capability.
+M3.1 uses [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) as the default semantic retrieval model. Install it with `python -m pip install -e ".[semantic]"`. BGE is lazy-loaded on first retrieval, runs on CPU by default, produces normalized 384-dimensional vectors, and uses its required search prefix for criteria queries only. MiniLM and deterministic hash providers remain explicitly selectable. No provider silently replaces a configured provider after a load failure, and semantic similarity is never proof of candidate capability.
 
 See [development guide](docs/development-guide.md), [architecture](docs/architecture.md), [security model](docs/security.md), [verification record](docs/testing.md), and [roadmap](docs/roadmap.md).
 

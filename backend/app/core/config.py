@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,7 +21,18 @@ class Settings(BaseSettings):
     max_docx_uncompressed_bytes: int = 50 * 1024 * 1024
     resume_max_attempts: int = 3
     task_always_eager: bool = False
+    embedding_provider: Literal["bge", "minilm", "hash"] = "bge"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_device: str = "cpu"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    @field_validator("embedding_model", "embedding_device")
+    @classmethod
+    def validate_embedding_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Embedding model and device settings cannot be empty")
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
