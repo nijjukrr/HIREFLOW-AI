@@ -39,6 +39,17 @@ services:
         condition: service_healthy
     restart: "no"
 
+  storage-init:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: base
+    user: "0:0"
+    command: ["sh", "-c", "chown $(id -u hireflow):$(id -g hireflow) /data/resumes && chmod 0700 /data/resumes"]
+    volumes:
+      - resume_data:/data/resumes
+    restart: "no"
+
   api:
     build:
       context: .
@@ -52,6 +63,8 @@ services:
       PRIVATE_STORAGE_ROOT: /data/resumes
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -79,6 +92,8 @@ services:
       PRIVATE_STORAGE_ROOT: /data/resumes
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
