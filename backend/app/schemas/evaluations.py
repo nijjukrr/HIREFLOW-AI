@@ -234,3 +234,60 @@ class CandidateComparisonRequest(StrictModel):
         if len(values) != len(set(values)):
             raise ValueError("Candidates must be unique")
         return values
+
+
+class SkillGapSummary(BaseModel):
+    demonstrated: int
+    partially_demonstrated: int
+    requires_human_verification: int
+    not_evidenced: int
+    required_gaps_count: int
+    total_requirements: int
+
+
+class SkillGapItem(BaseModel):
+    assessment_id: str
+    criterion_id: str
+    criterion_name: str
+    criterion_description: str
+    category: CriterionCategory
+    weight: float
+    normalized_weight: float
+    is_required: bool
+    original_state: EvidenceState
+    effective_state: EvidenceState
+    uncertainty: float
+    semantic_similarity: float | None
+    match_method: str
+    explanation: str
+    matched_terms: list[str]
+    matched_related_terms: list[str]
+    missing_terms: list[str]
+    evidence: list[AssessmentEvidenceResponse]
+    reviews: list[ReviewResponse]
+
+
+class SkillGapGroups(BaseModel):
+    demonstrated: list[SkillGapItem]
+    partially_demonstrated: list[SkillGapItem]
+    requires_human_verification: list[SkillGapItem]
+    not_evidenced: list[SkillGapItem]
+
+
+class SkillGapReportResponse(BaseModel):
+    evaluation_id: str
+    job_id: str
+    job_title: str
+    candidate_id: str
+    candidate_name: str
+    criteria_version: int
+    latest_criteria_version: int
+    resume_version_id: str
+    engine_version: str
+    embedding_model: str
+    is_stale: bool
+    stale_reason: str | None
+    disclaimer: str
+    summary: SkillGapSummary
+    groups: SkillGapGroups
+    created_at: datetime

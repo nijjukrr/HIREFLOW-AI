@@ -23,6 +23,7 @@ const activeItems = [
   { to: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
   { to: "/candidates", label: "Candidates", icon: UsersRound },
   { to: "/evaluations", label: "Evidence evaluation", icon: FileUser },
+  { to: "/skill-gaps", label: "Skill Gap Intelligence", icon: ChartNoAxesCombined },
 ];
 
 const plannedItems = [

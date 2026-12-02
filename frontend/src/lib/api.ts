@@ -210,6 +210,59 @@ export type Comparison = {
   }>;
 };
 
+export type SkillGapItem = {
+  assessment_id: string;
+  criterion_id: string;
+  criterion_name: string;
+  criterion_description: string;
+  category: Criterion["category"];
+  weight: number;
+  normalized_weight: number;
+  is_required: boolean;
+  original_state: EvidenceState;
+  effective_state: EvidenceState;
+  uncertainty: number;
+  semantic_similarity: number | null;
+  match_method: string;
+  explanation: string;
+  matched_terms: string[];
+  matched_related_terms: string[];
+  missing_terms: string[];
+  evidence: AssessmentEvidence[];
+  reviews: AssessmentReview[];
+};
+
+export type SkillGapReport = {
+  evaluation_id: string;
+  job_id: string;
+  job_title: string;
+  candidate_id: string;
+  candidate_name: string;
+  criteria_version: number;
+  latest_criteria_version: number;
+  resume_version_id: string;
+  engine_version: string;
+  embedding_model: string;
+  is_stale: boolean;
+  stale_reason: string | null;
+  disclaimer: string;
+  summary: {
+    demonstrated: number;
+    partially_demonstrated: number;
+    requires_human_verification: number;
+    not_evidenced: number;
+    required_gaps_count: number;
+    total_requirements: number;
+  };
+  groups: {
+    demonstrated: SkillGapItem[];
+    partially_demonstrated: SkillGapItem[];
+    requires_human_verification: SkillGapItem[];
+    not_evidenced: SkillGapItem[];
+  };
+  created_at: string;
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {

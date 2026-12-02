@@ -8,6 +8,7 @@ import { JobsPage } from "./pages/JobsPage";
 import { JobCriteriaPage } from "./pages/JobCriteriaPage";
 import { EvaluationsPage } from "./pages/EvaluationsPage";
 import { EvaluationDetailPage } from "./pages/EvaluationDetailPage";
+import { SkillGapPage } from "./pages/SkillGapPage";
 
 function ProtectedLayout() {
   const { authenticated, loading } = useAuth();
@@ -17,6 +18,6 @@ function ProtectedLayout() {
 }
 
 export function App() {
-  return <Routes><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route element={<ProtectedLayout />}><Route index element={<DashboardPage />} /><Route path="jobs" element={<JobsPage />} /><Route path="jobs/:jobId/criteria" element={<JobCriteriaPage />} /><Route path="candidates" element={<CandidatesPage />} /><Route path="candidates/:candidateId" element={<CandidatesPage />} /><Route path="evaluations" element={<EvaluationsPage />} /><Route path="evaluations/:evaluationId" element={<EvaluationDetailPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
+  return <Routes><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route element={<ProtectedLayout />}><Route index element={<DashboardPage />} /><Route path="jobs" element={<JobsPage />} /><Route path="jobs/:jobId/criteria" element={<JobCriteriaPage />} /><Route path="candidates" element={<CandidatesPage />} /><Route path="candidates/:candidateId" element={<CandidatesPage />} /><Route path="evaluations" element={<EvaluationsPage />} /><Route path="evaluations/:evaluationId" element={<EvaluationDetailPage />} /><Route path="skill-gaps" element={<SkillGapPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
 }
 
