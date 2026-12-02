@@ -219,6 +219,15 @@ def purge_session_audio_and_redact_transcripts(
             )
         )
 
+    for finding in session.answer_findings:
+        finding.summary = REDACTED_PLACEHOLDER
+        finding.supporting_segment_ids = []
+        finding.matched_terms = []
+        finding.matched_related_terms = []
+        finding.missing_terms = []
+        if finding.redacted_at is None:
+            finding.redacted_at = now
+
 
 def enqueue_audio_transcription(asset_id: str, *, bind=None) -> None:
     from backend.app.tasks import transcribe_interview_audio_task

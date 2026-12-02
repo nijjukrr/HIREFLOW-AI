@@ -422,6 +422,74 @@ export type InterviewTranscript = {
   segments: TranscriptSegment[];
 };
 
+export type AnswerFindingState =
+  | "direct_evidence"
+  | "related_evidence"
+  | "requires_human_verification"
+  | "not_evidenced";
+
+export type AnswerReviewDecision = "accepted" | "rejected" | "corrected";
+
+export type AnswerFindingReview = {
+  id: string;
+  reviewer_id: string;
+  decision: AnswerReviewDecision;
+  corrected_state: AnswerFindingState | null;
+  corrected_summary: string | null;
+  comment: string;
+  created_at: string;
+};
+
+export type AnswerEvidenceSegmentRef = {
+  segment_id: string;
+  start_seconds: number;
+  end_seconds: number;
+  text: string;
+};
+
+export type AnswerFinding = {
+  id: string;
+  question_id: string;
+  question_text: string;
+  criterion_id: string;
+  criterion_name: string;
+  original_state: AnswerFindingState;
+  effective_state: AnswerFindingState;
+  summary: string;
+  matched_terms: string[];
+  matched_related_terms: string[];
+  missing_terms: string[];
+  similarity: number | null;
+  uncertainty: number;
+  segments: AnswerEvidenceSegmentRef[];
+  redacted_at: string | null;
+  reviews: AnswerFindingReview[];
+};
+
+export type AnswerEvidenceRun = {
+  id: string;
+  engine_version: string;
+  input_checksum: string;
+  output_checksum: string | null;
+  requested_provider: string;
+  provider_name: string;
+  model_name: string | null;
+  prompt_template_version: string;
+  output_schema_version: string;
+  validation_status: string;
+  latency_ms: number | null;
+  fallback_reason: string | null;
+  created_at: string;
+};
+
+export type InterviewAnswerEvidence = {
+  session_id: string;
+  has_active_consent: boolean;
+  disclaimer: string;
+  run: AnswerEvidenceRun | null;
+  findings: AnswerFinding[];
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {

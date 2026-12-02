@@ -95,8 +95,10 @@ def test_alembic_upgrade_head_commits_schema_and_version(tmp_path, monkeypatch):
                 assert inspect(connection).has_table("assessment_reviews")
                 assert inspect(connection).has_table("interview_audio_assets")
                 assert inspect(connection).has_table("interview_transcript_segments")
+                assert inspect(connection).has_table("interview_answer_evidence_runs")
+                assert inspect(connection).has_table("interview_answer_findings")
                 assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                    "0007_interview_audio"
+                    "0008_answer_evidence"
                 )
                 assert inspect(connection).has_table("interview_sessions")
                 assert inspect(connection).has_table("interview_question_revisions")

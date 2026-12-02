@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from backend.app.api.deps import CurrentPrincipal, DbSession, Principal, require_roles
 from backend.app.core.config import get_settings
 from backend.app.db.models import (
+    AnswerFindingState,
+    AnswerReviewDecision,
     EvaluationCriterion,
     InterviewAudioAsset,
     InterviewAudioEvent,
@@ -25,6 +27,11 @@ from backend.app.db.models import (
     InterviewTranscriptStatus,
     Role,
     new_id,
+)
+from backend.app.interviews.answer_evidence import (
+    analyze_answer_evidence,
+    build_answer_evidence_response,
+    review_answer_finding,
 )
 from backend.app.interviews.audio import validate_wav_upload
 from backend.app.interviews.service import (
@@ -48,11 +55,16 @@ from backend.app.interviews.transcription import (
 )
 from backend.app.resumes.storage import PrivateFileStorage
 from backend.app.schemas.interviews import (
+    AnswerEvidenceAnalyzeRequest,
+    AnswerEvidenceRunResponse,
+    AnswerFindingReviewCreate,
+    AnswerFindingReviewResponse,
     AssessmentRunResponse,
     AudioAssetResponse,
     ConsentCreate,
     ConsentResponse,
     ConsentRevoke,
+    InterviewAnswerEvidenceResponse,
     InterviewCreate,
     InterviewDetailResponse,
     InterviewerAssignment,
@@ -661,3 +673,65 @@ def unlink_transcript_segment(
         raise HTTPException(status_code=404, detail="Transcript link not found")
     db.delete(link)
     db.commit()
+
+
+@router.post(
+    "/{session_id}/answer-evidence/analyze",
+    response_model=AnswerEvidenceRunResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def analyze_session_answer_evidence(
+    session_id: str,
+    principal: InterviewEditor,
+    db: DbSession,
+    payload: AnswerEvidenceAnalyzeRequest | None = None,
+) -> AnswerEvidenceRunResponse:
+    payload = payload or AnswerEvidenceAnalyzeRequest()
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    run = analyze_answer_evidence(
+        db,
+        session=session,
+        actor_id=principal.user.id,
+        requested_provider=payload.provider,
+        fallback_to_deterministic=payload.fallback_to_deterministic,
+    )
+    return AnswerEvidenceRunResponse.model_validate(run)
+
+
+@router.get(
+    "/{session_id}/answer-evidence",
+    response_model=InterviewAnswerEvidenceResponse,
+)
+def get_session_answer_evidence(
+    session_id: str, principal: CurrentPrincipal, db: DbSession
+) -> InterviewAnswerEvidenceResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    return build_answer_evidence_response(db, session)
+
+
+@router.post(
+    "/{session_id}/answer-evidence/findings/{finding_id}/reviews",
+    response_model=AnswerFindingReviewResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_answer_finding_review(
+    session_id: str,
+    finding_id: str,
+    payload: AnswerFindingReviewCreate,
+    principal: CurrentPrincipal,
+    db: DbSession,
+) -> AnswerFindingReviewResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    rev = review_answer_finding(
+        db,
+        session=session,
+        finding_id=finding_id,
+        reviewer_id=principal.user.id,
+        decision=AnswerReviewDecision(payload.decision),
+        corrected_state=(
+            AnswerFindingState(payload.corrected_state) if payload.corrected_state else None
+        ),
+        corrected_summary=payload.corrected_summary,
+        comment=payload.comment,
+    )
+    return AnswerFindingReviewResponse.model_validate(rev)

@@ -279,3 +279,84 @@ class InterviewTranscriptResponse(BaseModel):
     has_active_consent: bool
     audio_assets: list[AudioAssetResponse]
     segments: list[TranscriptSegmentResponse]
+
+
+class AnswerEvidenceAnalyzeRequest(BaseModel):
+    provider: Literal["deterministic", "gemini"] = "deterministic"
+    fallback_to_deterministic: bool = True
+
+
+class AnswerFindingReviewCreate(BaseModel):
+    decision: Literal["accepted", "rejected", "corrected"]
+    corrected_state: Literal[
+        "direct_evidence",
+        "related_evidence",
+        "requires_human_verification",
+        "not_evidenced",
+    ] | None = None
+    corrected_summary: str | None = Field(default=None, min_length=2, max_length=1_500)
+    comment: str = Field(min_length=2, max_length=2_000)
+
+
+class AnswerFindingReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    reviewer_id: str
+    decision: str
+    corrected_state: str | None
+    corrected_summary: str | None
+    comment: str
+    created_at: datetime
+
+
+class AnswerEvidenceSegmentRef(BaseModel):
+    segment_id: str
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+
+class AnswerFindingResponse(BaseModel):
+    id: str
+    question_id: str
+    question_text: str
+    criterion_id: str
+    criterion_name: str
+    original_state: str
+    effective_state: str
+    summary: str
+    matched_terms: list[str]
+    matched_related_terms: list[str]
+    missing_terms: list[str]
+    similarity: float | None
+    uncertainty: float
+    segments: list[AnswerEvidenceSegmentRef]
+    redacted_at: datetime | None
+    reviews: list[AnswerFindingReviewResponse]
+
+
+class AnswerEvidenceRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    engine_version: str
+    input_checksum: str
+    output_checksum: str | None
+    requested_provider: str
+    provider_name: str
+    model_name: str | None
+    prompt_template_version: str
+    output_schema_version: str
+    validation_status: str
+    latency_ms: int | None
+    fallback_reason: str | None
+    created_at: datetime
+
+
+class InterviewAnswerEvidenceResponse(BaseModel):
+    session_id: str
+    has_active_consent: bool
+    disclaimer: str
+    run: AnswerEvidenceRunResponse | None
+    findings: list[AnswerFindingResponse]

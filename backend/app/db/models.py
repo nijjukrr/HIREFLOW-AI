@@ -85,6 +85,19 @@ class InterviewTranscriptStatus(enum.StrEnum):
     redacted = "redacted"
 
 
+class AnswerFindingState(enum.StrEnum):
+    direct_evidence = "direct_evidence"
+    related_evidence = "related_evidence"
+    requires_human_verification = "requires_human_verification"
+    not_evidenced = "not_evidenced"
+
+
+class AnswerReviewDecision(enum.StrEnum):
+    accepted = "accepted"
+    rejected = "rejected"
+    corrected = "corrected"
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
@@ -511,6 +524,12 @@ class InterviewSession(Base):
     transcript_segments: Mapped[list["InterviewTranscriptSegment"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    answer_evidence_runs: Mapped[list["InterviewAnswerEvidenceRun"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    answer_findings: Mapped[list["InterviewAnswerFinding"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class InterviewSessionInterviewer(Base):
@@ -820,3 +839,101 @@ class InterviewTranscriptLink(Base):
     note: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     segment: Mapped[InterviewTranscriptSegment] = relationship(back_populates="links")
+
+
+class InterviewAnswerEvidenceRun(Base):
+    __tablename__ = "interview_answer_evidence_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    configuration_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_configurations.id", ondelete="RESTRICT"), index=True
+    )
+    engine_version: Mapped[str] = mapped_column(String(80), default="answer-evidence-v1")
+    input_checksum: Mapped[str] = mapped_column(String(64))
+    requested_provider: Mapped[str] = mapped_column(String(40), default="deterministic")
+    provider_name: Mapped[str] = mapped_column(String(40), default="deterministic")
+    model_name: Mapped[str | None] = mapped_column(String(160))
+    prompt_template_version: Mapped[str] = mapped_column(String(40), default="answer-evidence-v1")
+    output_schema_version: Mapped[str] = mapped_column(String(40), default="answer-findings-v1")
+    output_checksum: Mapped[str | None] = mapped_column(String(64))
+    validation_status: Mapped[str] = mapped_column(String(40), default="valid")
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    fallback_reason: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="answer_evidence_runs")
+    findings: Mapped[list["InterviewAnswerFinding"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+
+
+class InterviewAnswerFinding(Base):
+    __tablename__ = "interview_answer_findings"
+    __table_args__ = (UniqueConstraint("run_id", "question_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_answer_evidence_runs.id", ondelete="CASCADE"), index=True
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_questions.id", ondelete="CASCADE"), index=True
+    )
+    criterion_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_criteria.id", ondelete="RESTRICT"), index=True
+    )
+    finding_state: Mapped[AnswerFindingState] = mapped_column(
+        Enum(AnswerFindingState, name="answer_finding_state"), index=True
+    )
+    summary: Mapped[str] = mapped_column(Text)
+    matched_terms: Mapped[list[str]] = mapped_column(JSON, default=list)
+    matched_related_terms: Mapped[list[str]] = mapped_column(JSON, default=list)
+    missing_terms: Mapped[list[str]] = mapped_column(JSON, default=list)
+    similarity: Mapped[float | None] = mapped_column(Float)
+    uncertainty: Mapped[float] = mapped_column(Float, default=1.0)
+    supporting_segment_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="answer_findings")
+    run: Mapped[InterviewAnswerEvidenceRun] = relationship(back_populates="findings")
+    reviews: Mapped[list["InterviewAnswerFindingReview"]] = relationship(
+        back_populates="finding",
+        cascade="all, delete-orphan",
+        order_by="InterviewAnswerFindingReview.created_at",
+    )
+
+
+class InterviewAnswerFindingReview(Base):
+    __tablename__ = "interview_answer_finding_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    finding_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_answer_findings.id", ondelete="CASCADE"), index=True
+    )
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    decision: Mapped[AnswerReviewDecision] = mapped_column(
+        Enum(AnswerReviewDecision, name="answer_review_decision")
+    )
+    corrected_state: Mapped[AnswerFindingState | None] = mapped_column(
+        Enum(AnswerFindingState, name="answer_finding_state")
+    )
+    corrected_summary: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    finding: Mapped[InterviewAnswerFinding] = relationship(back_populates="reviews")
