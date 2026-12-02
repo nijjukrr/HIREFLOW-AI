@@ -221,6 +221,12 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem("hireflow_token");
   const response = await fetch(`${API_URL}/api/v1${path}`, {
@@ -232,6 +238,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
   if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/login" && path !== "/auth/register") {
+      localStorage.removeItem("hireflow_token");
+      unauthorizedHandler?.();
+    }
     const body = await response.json().catch(() => ({ detail: "Request failed" }));
     const detail = body.detail;
     const message =

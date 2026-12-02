@@ -72,12 +72,36 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           <p className="form-intro">{mode === "login" ? "Continue to your recruitment intelligence workspace." : "Your first account becomes the organization owner."}</p>
           {mode === "register" && (
             <div className="field-grid">
-              <label>Full name<input {...register("full_name")} placeholder="Avery Morgan" autoComplete="name" /></label>
-              <label>Organization<input {...register("organization_name")} placeholder="Northstar Labs" autoComplete="organization" /></label>
+              <label>
+                Full name
+                <input {...register("full_name")} placeholder="Avery Morgan" autoComplete="name" />
+                {formState.errors.full_name?.message && (
+                  <span className="form-error" role="alert">{formState.errors.full_name.message}</span>
+                )}
+              </label>
+              <label>
+                Organization
+                <input {...register("organization_name")} placeholder="Northstar Labs" autoComplete="organization" />
+                {formState.errors.organization_name?.message && (
+                  <span className="form-error" role="alert">{formState.errors.organization_name.message}</span>
+                )}
+              </label>
             </div>
           )}
-          <label>Work email<input {...register("email")} type="email" placeholder="you@company.com" autoComplete="email" /></label>
-          <label>Password<input {...register("password")} type="password" placeholder={mode === "register" ? "12 characters minimum" : "Your password"} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+          <label>
+            Work email
+            <input {...register("email")} type="email" placeholder="you@company.com" autoComplete="email" />
+            {formState.errors.email?.message && (
+              <span className="form-error" role="alert">{formState.errors.email.message}</span>
+            )}
+          </label>
+          <label>
+            Password
+            <input {...register("password")} type="password" placeholder={mode === "register" ? "12 characters minimum" : "Your password"} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+            {formState.errors.password?.message && (
+              <span className="form-error" role="alert">{formState.errors.password.message}</span>
+            )}
+          </label>
           {error && <div className="form-error" role="alert">{error}</div>}
           <button className="primary-button" disabled={formState.isSubmitting}>
             {formState.isSubmitting ? "Please wait…" : mode === "login" ? "Sign in" : "Create workspace"}<ArrowRight size={17} />

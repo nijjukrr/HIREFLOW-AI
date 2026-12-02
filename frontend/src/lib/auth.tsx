@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, type PropsWithChildren, useContext, useState } from "react";
-import { api, type User } from "./api";
+import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
+import { api, setUnauthorizedHandler, type User } from "./api";
 
 type AuthContextValue = {
   user?: User;
@@ -33,8 +33,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
     localStorage.removeItem("hireflow_token");
     setTokenState(null);
     queryClient.clear();
-    window.location.assign("/login");
+    if (window.location.pathname !== "/login" && window.location.pathname !== "/register") {
+      window.location.assign("/login");
+    }
   }
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      localStorage.removeItem("hireflow_token");
+      setTokenState(null);
+      queryClient.clear();
+      if (window.location.pathname !== "/login" && window.location.pathname !== "/register") {
+        window.location.assign("/login");
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider

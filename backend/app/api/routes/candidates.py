@@ -187,34 +187,37 @@ async def upload_resume(
 
 @router.get("", response_model=list[CandidateSummaryResponse])
 def list_candidates(principal: CurrentPrincipal, db: DbSession) -> list[CandidateSummaryResponse]:
-    candidates = list(
-        db.scalars(
-            select(Candidate)
-            .where(Candidate.organization_id == principal.organization_id)
-            .order_by(Candidate.updated_at.desc())
+    latest_versions = (
+        select(
+            ResumeVersion.candidate_id,
+            func.max(ResumeVersion.version_number).label("max_version"),
         )
+        .where(ResumeVersion.organization_id == principal.organization_id)
+        .group_by(ResumeVersion.candidate_id)
+        .subquery()
     )
-    result = []
-    for candidate in candidates:
-        latest = db.scalar(
-            select(ResumeVersion)
-            .where(
-                ResumeVersion.candidate_id == candidate.id,
-                ResumeVersion.organization_id == principal.organization_id,
-            )
-            .order_by(ResumeVersion.version_number.desc())
+    rows = db.execute(
+        select(Candidate, ResumeVersion)
+        .join(latest_versions, Candidate.id == latest_versions.c.candidate_id)
+        .join(
+            ResumeVersion,
+            (ResumeVersion.candidate_id == latest_versions.c.candidate_id)
+            & (ResumeVersion.version_number == latest_versions.c.max_version)
+            & (ResumeVersion.organization_id == principal.organization_id),
         )
-        if latest:
-            result.append(
-                CandidateSummaryResponse(
-                    id=candidate.id,
-                    display_name=candidate.display_name,
-                    status=latest.status.value,
-                    resume_version=latest.version_number,
-                    updated_at=candidate.updated_at,
-                )
-            )
-    return result
+        .where(Candidate.organization_id == principal.organization_id)
+        .order_by(Candidate.updated_at.desc())
+    ).all()
+    return [
+        CandidateSummaryResponse(
+            id=candidate.id,
+            display_name=candidate.display_name,
+            status=latest.status.value,
+            resume_version=latest.version_number,
+            updated_at=candidate.updated_at,
+        )
+        for candidate, latest in rows
+    ]
 
 
 @router.get("/{candidate_id}", response_model=CandidateDetailResponse)
