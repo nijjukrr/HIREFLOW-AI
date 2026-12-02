@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0004_evidence_evaluation"
-down_revision = "0003_foundation_constraint_alignment"
+down_revision = "0003_constraint_alignment"
 branch_labels = None
 depends_on = None
 

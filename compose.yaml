@@ -28,6 +28,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: migration
     command: ["alembic", "upgrade", "head"]
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -47,7 +48,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-development-only-secret-key-change-me}
       DATABASE_URL: postgresql+psycopg://hireflow:hireflow@db:5432/hireflow
       REDIS_URL: redis://redis:6379/0
-      CORS_ORIGINS: http://localhost:5173
+      CORS_ORIGINS: '["http://localhost:5173"]'
       PRIVATE_STORAGE_ROOT: /data/resumes
     depends_on:
       migrate:

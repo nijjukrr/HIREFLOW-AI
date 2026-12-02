@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 
 from backend.app.core.config import get_settings
 from backend.app.db.base import Base
+from backend.app.db.migration_compat import normalize_legacy_revisions
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
@@ -32,6 +33,7 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        normalize_legacy_revisions(connection)
         context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
         with context.begin_transaction():
             context.run_migrations()
