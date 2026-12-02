@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, ExternalLink, Flag, Play, ShieldAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import {
   ApiError,
   api,
@@ -32,6 +32,9 @@ export function InterviewAnswerEvidenceSection({
   const [decision, setDecision] = useState<AnswerReviewDecision>("accepted");
   const [correctedState, setCorrectedState] = useState<AnswerFindingState | "">("");
   const [comment, setComment] = useState("");
+  const reviewDialogRef = useRef<HTMLFormElement>(null);
+  const decisionRef = useRef<HTMLSelectElement>(null);
+  const reviewTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const evidenceQuery = useQuery({
     queryKey: ["answer-evidence", sessionId],
@@ -61,11 +64,13 @@ export function InterviewAnswerEvidenceSection({
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["answer-evidence", sessionId] });
+      await queryClient.invalidateQueries({ queryKey: ["interview-summary", sessionId] });
       closeReview();
     },
   });
 
-  function openReview(finding: AnswerFinding) {
+  function openReview(finding: AnswerFinding, trigger: HTMLButtonElement) {
+    reviewTriggerRef.current = trigger;
     setDecision("accepted");
     setCorrectedState("");
     setComment("");
@@ -79,12 +84,36 @@ export function InterviewAnswerEvidenceSection({
     setCorrectedState("");
     setComment("");
     submitReview.reset();
+    requestAnimationFrame(() => reviewTriggerRef.current?.focus());
   }
 
   useEffect(() => {
     if (!reviewing) return;
+    requestAnimationFrame(() => decisionRef.current?.focus());
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") closeReview();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeReview();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = reviewDialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -105,7 +134,7 @@ export function InterviewAnswerEvidenceSection({
           <p className="eyebrow">Question-linked transcript evidence</p>
           <h2>Answer Evidence Intelligence</h2>
         </div>
-        <div className="dialog-actions">
+        <div className="dialog-actions evidence-actions">
           <select
             aria-label="Answer evidence provider"
             value={provider}
@@ -225,7 +254,9 @@ export function InterviewAnswerEvidenceSection({
                   <button
                     type="button"
                     className="review-button"
-                    onClick={() => openReview(finding)}
+                    onClick={(event: MouseEvent<HTMLButtonElement>) =>
+                      openReview(finding, event.currentTarget)
+                    }
                   >
                     <ExternalLink size={14} /> Review finding
                   </button>
@@ -239,6 +270,7 @@ export function InterviewAnswerEvidenceSection({
       {reviewing && (
         <div className="dialog-backdrop" role="presentation">
           <form
+            ref={reviewDialogRef}
             className="dialog"
             role="dialog"
             aria-modal="true"
@@ -250,6 +282,7 @@ export function InterviewAnswerEvidenceSection({
             <label>
               Decision
               <select
+                ref={decisionRef}
                 value={decision}
                 onChange={(e) => setDecision(e.target.value as AnswerReviewDecision)}
               >

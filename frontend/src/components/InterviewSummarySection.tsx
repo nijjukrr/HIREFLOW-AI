@@ -373,13 +373,13 @@ export function InterviewSummarySection({
                     {payload.question_summaries.map((item) => (
                       <div
                         key={item.finding_id}
-                        className="rounded border border-slate-200 p-3 text-xs space-y-1.5"
+                        className="summary-question-card rounded border border-slate-200 p-3 text-xs space-y-1.5"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="summary-question-header flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-slate-900">
                             {item.criterion_name}: {item.question_text}
                           </span>
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          <span className="summary-state-badge rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                             {STATE_LABELS[item.effective_state]}
                           </span>
                         </div>
@@ -399,6 +399,78 @@ export function InterviewSummarySection({
                   </div>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Criterion-wise Evidence Coverage
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Evidence states summarize the reviewed interview record. Not evidenced does not
+                    mean the candidate lacks a capability.
+                  </p>
+                </div>
+                {payload?.criterion_coverage && payload.criterion_coverage.length > 0 ? (
+                  <div className="summary-criterion-grid grid gap-2 sm:grid-cols-2">
+                    {payload.criterion_coverage.map((criterion) => {
+                      const findings = (payload.question_summaries ?? []).filter(
+                        (item) => item.criterion_id === criterion.criterion_id,
+                      );
+                      const segments = findings.flatMap((item) => item.segments);
+                      const relatedTerms = Array.from(
+                        new Set(findings.flatMap((item) => item.matched_related_terms)),
+                      );
+                      return (
+                        <article
+                          key={criterion.criterion_id}
+                          className="summary-criterion-card min-w-0 rounded border border-slate-200 p-3 text-xs"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                            <h4 className="min-w-0 font-semibold text-slate-900">
+                              {criterion.criterion_name}
+                            </h4>
+                            <div className="flex max-w-full flex-wrap justify-end gap-1">
+                              {Array.from(new Set(criterion.states)).map((state) => (
+                                <span
+                                  key={state}
+                                  className={`summary-state-badge rounded-full px-2 py-0.5 font-medium state-${state}`}
+                                >
+                                  {STATE_LABELS[state]}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          {relatedTerms.length > 0 && (
+                            <p className="mt-2 text-sky-800">
+                              Related evidence: {relatedTerms.join(", ")}
+                            </p>
+                          )}
+                          {segments.length > 0 ? (
+                            <ul className="mt-2 space-y-1 border-l-2 border-slate-200 pl-2.5 text-slate-600">
+                              {segments.map((segment) => (
+                                <li key={`${criterion.criterion_id}-${segment.segment_id}`}>
+                                  <code className="break-all text-[10px]">{segment.segment_id}</code>{" "}
+                                  [{segment.start_seconds.toFixed(1)}s–
+                                  {segment.end_seconds.toFixed(1)}s] &ldquo;{segment.text}&rdquo;
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-2 text-slate-500">
+                              No supporting transcript reference is recorded for this criterion.
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded border border-dashed border-slate-300 p-3 text-xs text-slate-600">
+                    No criterion coverage is available for this summary. Review the question-level
+                    evidence or regenerate after answer evidence analysis.
+                  </div>
+                )}
+              </div>
 
               {payload?.unresolved_and_followups &&
                 payload.unresolved_and_followups.length > 0 && (

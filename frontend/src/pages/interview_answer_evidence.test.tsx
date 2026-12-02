@@ -3,6 +3,7 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InterviewAnswerEvidenceSection } from "../components/InterviewAnswerEvidenceSection";
 
@@ -13,6 +14,7 @@ afterEach(() => {
 
 describe("InterviewAnswerEvidenceSection", () => {
   it("runs analysis, renders findings with timestamps, and records reviewer decisions", async () => {
+    const user = userEvent.setup();
     let analyzed = false;
     let reviewed = false;
 
@@ -108,6 +110,7 @@ describe("InterviewAnswerEvidenceSection", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     render(
       <QueryClientProvider client={queryClient}>
         <InterviewAnswerEvidenceSection
@@ -124,9 +127,21 @@ describe("InterviewAnswerEvidenceSection", () => {
     expect(await screen.findByText(/I built FastAPI services in Python/i)).toBeInTheDocument();
     expect(screen.getByText(/\[1\.5s – 6\.0s\]/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Review finding/i }));
+    const reviewTrigger = screen.getByRole("button", { name: /Review finding/i });
+    fireEvent.click(reviewTrigger);
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    await waitFor(() => expect(screen.getByLabelText("Decision")).toHaveFocus());
+
+    screen.getByRole("button", { name: /Record decision/i }).focus();
+    await user.tab();
+    expect(screen.getByLabelText("Decision")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(reviewTrigger).toHaveFocus());
+
+    fireEvent.click(reviewTrigger);
+    await waitFor(() => expect(screen.getByLabelText("Decision")).toHaveFocus());
 
     fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "corrected" } });
     fireEvent.change(screen.getByLabelText("Corrected state"), {
@@ -140,5 +155,76 @@ describe("InterviewAnswerEvidenceSection", () => {
     await waitFor(() =>
       expect(screen.getByText(/Mostly scripting rather than systems/i)).toBeInTheDocument(),
     );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["interview-summary", "sess-1"],
+    });
+  });
+
+  it("does not invalidate the summary when a review request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/findings/f-1/reviews") && init?.method === "POST") {
+          return new Response(JSON.stringify({ detail: "Review could not be recorded" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            session_id: "sess-1",
+            has_active_consent: true,
+            disclaimer: "Decision support only.",
+            run: { id: "run-1", engine_version: "answer-evidence-v1" },
+            findings: [
+              {
+                id: "f-1",
+                question_id: "q-1",
+                question_text: "Describe your Python work.",
+                criterion_id: "c-1",
+                criterion_name: "Python",
+                original_state: "direct_evidence",
+                effective_state: "direct_evidence",
+                summary: "Direct evidence.",
+                matched_terms: ["Python"],
+                matched_related_terms: [],
+                missing_terms: [],
+                similarity: 0.8,
+                uncertainty: 0.1,
+                segments: [],
+                redacted_at: null,
+                reviews: [],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InterviewAnswerEvidenceSection
+          sessionId="sess-1"
+          hasActiveConsent={true}
+          geminiAvailable={false}
+        />
+      </QueryClientProvider>,
+    );
+
+    const trigger = await screen.findByRole("button", { name: /Review finding/i });
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText("Review comment"), {
+      target: { value: "This request should fail" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Record decision/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Review could not be recorded");
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: ["interview-summary", "sess-1"],
+    });
   });
 });

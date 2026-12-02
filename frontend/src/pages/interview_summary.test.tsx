@@ -177,6 +177,7 @@ describe("InterviewSummarySection", () => {
 
     await screen.findByText(/Interview summary across 2 question/i);
     expect(screen.getByText(/I built production APIs with Python\./i)).toBeInTheDocument();
+    expect(screen.getByText(/No criterion coverage is available/i)).toBeInTheDocument();
 
     // Edit summary
     fireEvent.click(screen.getByRole("button", { name: /Edit summary/i }));
@@ -265,4 +266,58 @@ describe("InterviewSummarySection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Summary service unavailable");
     expect(screen.queryByText(/No interview summary generated yet/i)).not.toBeInTheDocument();
   });
+
+  it("renders criterion coverage for every supported evidence state", async () => {
+    const payload = {
+      ...basePayload,
+      question_summaries: [
+        ...basePayload.question_summaries,
+        {
+          ...basePayload.question_summaries[0],
+          finding_id: "f-2",
+          criterion_id: "c-2",
+          criterion_name: "Containers",
+          effective_state: "related_evidence",
+          matched_terms: [],
+          matched_related_terms: ["Docker"],
+          segments: [
+            {
+              segment_id: "seg-related",
+              start_seconds: 5,
+              end_seconds: 9,
+              text: "I used Docker containers.",
+            },
+          ],
+        },
+      ],
+      criterion_coverage: [
+        { criterion_id: "c-1", criterion_name: "Python", states: ["direct_evidence"], segment_count: 1 },
+        { criterion_id: "c-2", criterion_name: "Containers", states: ["related_evidence"], segment_count: 1 },
+        { criterion_id: "c-3", criterion_name: "Architecture", states: ["requires_human_verification"], segment_count: 0 },
+        { criterion_id: "c-4", criterion_name: "Terraform", states: ["not_evidenced"], segment_count: 0 },
+      ],
+    };
+    const response = makeSummary({
+      current_revision: {
+        ...makeSummary().summary.current_revision,
+        structured_payload: payload,
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(response), { status: 200 })),
+    );
+
+    renderSection(true);
+    expect(await screen.findByText("Criterion-wise Evidence Coverage")).toBeInTheDocument();
+    expect(screen.getAllByText("Direct evidence", { selector: ".summary-state-badge" })).not.toHaveLength(0);
+    expect(screen.getAllByText("Related evidence", { selector: ".summary-state-badge" })).not.toHaveLength(0);
+    expect(screen.getByText("Requires human verification", { selector: ".summary-state-badge" })).toBeInTheDocument();
+    expect(screen.getByText("Not evidenced", { selector: ".summary-state-badge" })).toBeInTheDocument();
+    expect(screen.getByText(/Related evidence: Docker/i)).toBeInTheDocument();
+    expect(screen.getByText(/seg-related/)).toBeInTheDocument();
+    expect(screen.getAllByText(/\[5\.0s–9\.0s\]/)).not.toHaveLength(0);
+    expect(screen.getAllByText(/No supporting transcript reference/i)).toHaveLength(2);
+  });
+
 });
