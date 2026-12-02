@@ -361,6 +361,67 @@ export type QuestionProviderAvailability = {
   gemini_model: string | null;
 };
 
+export type AudioAsset = {
+  id: string;
+  session_id: string;
+  consent_id: string;
+  original_filename: string;
+  media_type: string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  sample_rate: number | null;
+  channels: number | null;
+  status: "queued" | "processing" | "completed" | "failed" | "purged_on_revocation";
+  model_name: string;
+  engine_version: string;
+  last_error: string | null;
+  purge_reason: string | null;
+  created_at: string;
+};
+
+export type TranscriptRevision = {
+  id: string;
+  revision_number: number;
+  text: string;
+  status: "proposed" | "approved" | "redacted";
+  change_note: string | null;
+  edited_by: string;
+  created_at: string;
+};
+
+export type TranscriptLink = {
+  id: string;
+  segment_id: string;
+  question_id: string | null;
+  criterion_id: string;
+  linked_by: string;
+  note: string | null;
+  created_at: string;
+};
+
+export type TranscriptSegment = {
+  id: string;
+  audio_asset_id: string;
+  segment_index: number;
+  start_seconds: number;
+  end_seconds: number;
+  speaker_label: string | null;
+  uncertainty: number | null;
+  current_revision_number: number;
+  current_revision: TranscriptRevision;
+  redacted_at: string | null;
+  revisions: TranscriptRevision[];
+  links: TranscriptLink[];
+};
+
+export type InterviewTranscript = {
+  session_id: string;
+  disclaimer: string;
+  has_active_consent: boolean;
+  audio_assets: AudioAsset[];
+  segments: TranscriptSegment[];
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {

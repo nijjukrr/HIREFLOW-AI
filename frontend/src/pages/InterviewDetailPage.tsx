@@ -22,6 +22,7 @@ import {
   type QuestionProviderAvailability,
 } from "../lib/api";
 import { EvidenceStateBadge } from "../components/EvidenceStateBadge";
+import { InterviewTranscriptSection } from "../components/InterviewTranscriptSection";
 
 export function InterviewDetailPage() {
   const { sessionId = "" } = useParams();
@@ -617,6 +618,11 @@ export function InterviewDetailPage() {
           </form>
         </div>
       )}
+      <InterviewTranscriptSection
+        sessionId={session.id}
+        hasActiveConsent={session.active_consent}
+        questions={session.questions}
+      />
     </div>
   );
 }

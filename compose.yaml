@@ -88,13 +88,14 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: ["celery", "-A", "backend.app.tasks.celery_app", "worker", "--loglevel=INFO"]
+    command: ["celery", "-A", "backend.app.tasks.celery_app", "worker", "-Q", "celery,transcription", "--concurrency=1", "--loglevel=INFO"]
     environment:
       APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:-development-only-secret-key-change-me}
       DATABASE_URL: postgresql+psycopg://hireflow:hireflow@db:5432/hireflow
       REDIS_URL: redis://redis:6379/0
       PRIVATE_STORAGE_ROOT: /data/resumes
+      OMP_NUM_THREADS: "2"
     depends_on:
       migrate:
         condition: service_completed_successfully

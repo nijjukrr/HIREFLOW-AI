@@ -71,6 +71,20 @@ class InterviewQuestionStatus(enum.StrEnum):
     retired = "retired"
 
 
+class InterviewAudioStatus(enum.StrEnum):
+    queued = "queued"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+    purged_on_revocation = "purged_on_revocation"
+
+
+class InterviewTranscriptStatus(enum.StrEnum):
+    proposed = "proposed"
+    approved = "approved"
+    redacted = "redacted"
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
@@ -491,6 +505,12 @@ class InterviewSession(Base):
     questions: Mapped[list["InterviewQuestion"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    audio_assets: Mapped[list["InterviewAudioAsset"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    transcript_segments: Mapped[list["InterviewTranscriptSegment"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class InterviewSessionInterviewer(Base):
@@ -640,3 +660,163 @@ class InterviewQuestionRevision(Base):
     edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     question: Mapped[InterviewQuestion] = relationship(back_populates="revisions")
+
+
+class InterviewAudioAsset(Base):
+    __tablename__ = "interview_audio_assets"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "session_id", "content_hash", name="uq_audio_org_sess_hash"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    consent_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_consents.id", ondelete="RESTRICT"), index=True
+    )
+    original_filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    sample_rate: Mapped[int | None] = mapped_column(Integer)
+    channels: Mapped[int | None] = mapped_column(Integer)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str | None] = mapped_column(String(500))
+    status: Mapped[InterviewAudioStatus] = mapped_column(
+        Enum(InterviewAudioStatus, name="interview_audio_status"),
+        default=InterviewAudioStatus.queued,
+        index=True,
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    model_name: Mapped[str] = mapped_column(String(160), default="openai/whisper-tiny")
+    engine_version: Mapped[str] = mapped_column(String(80), default="whisper-transcript-v1")
+    language: Mapped[str | None] = mapped_column(String(16))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purge_reason: Mapped[str | None] = mapped_column(String(500))
+    session: Mapped[InterviewSession] = relationship(back_populates="audio_assets")
+    events: Mapped[list["InterviewAudioEvent"]] = relationship(
+        back_populates="audio_asset",
+        cascade="all, delete-orphan",
+        order_by="InterviewAudioEvent.created_at",
+    )
+    segments: Mapped[list["InterviewTranscriptSegment"]] = relationship(
+        back_populates="audio_asset",
+        cascade="all, delete-orphan",
+        order_by="InterviewTranscriptSegment.segment_index",
+    )
+
+
+class InterviewAudioEvent(Base):
+    __tablename__ = "interview_audio_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    audio_asset_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_audio_assets.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[InterviewAudioStatus] = mapped_column(
+        Enum(InterviewAudioStatus, name="interview_audio_event_status")
+    )
+    attempt: Mapped[int] = mapped_column(Integer)
+    message: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    audio_asset: Mapped[InterviewAudioAsset] = relationship(back_populates="events")
+
+
+class InterviewTranscriptSegment(Base):
+    __tablename__ = "interview_transcript_segments"
+    __table_args__ = (UniqueConstraint("audio_asset_id", "segment_index"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    audio_asset_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_audio_assets.id", ondelete="CASCADE"), index=True
+    )
+    segment_index: Mapped[int] = mapped_column(Integer)
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    original_text: Mapped[str] = mapped_column(Text)
+    speaker_label: Mapped[str | None] = mapped_column(String(40))
+    uncertainty: Mapped[float | None] = mapped_column(Float)
+    current_revision_number: Mapped[int] = mapped_column(Integer, default=1)
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="transcript_segments")
+    audio_asset: Mapped[InterviewAudioAsset] = relationship(back_populates="segments")
+    revisions: Mapped[list["InterviewTranscriptRevision"]] = relationship(
+        back_populates="segment",
+        cascade="all, delete-orphan",
+        order_by="InterviewTranscriptRevision.revision_number",
+    )
+    links: Mapped[list["InterviewTranscriptLink"]] = relationship(
+        back_populates="segment", cascade="all, delete-orphan"
+    )
+
+
+class InterviewTranscriptRevision(Base):
+    __tablename__ = "interview_transcript_revisions"
+    __table_args__ = (UniqueConstraint("segment_id", "revision_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    segment_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_transcript_segments.id", ondelete="CASCADE"), index=True
+    )
+    revision_number: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    status: Mapped[InterviewTranscriptStatus] = mapped_column(
+        Enum(InterviewTranscriptStatus, name="interview_transcript_status"),
+        default=InterviewTranscriptStatus.proposed,
+        index=True,
+    )
+    change_note: Mapped[str | None] = mapped_column(String(500))
+    edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    segment: Mapped[InterviewTranscriptSegment] = relationship(back_populates="revisions")
+
+
+class InterviewTranscriptLink(Base):
+    __tablename__ = "interview_transcript_links"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    segment_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_transcript_segments.id", ondelete="CASCADE"), index=True
+    )
+    question_id: Mapped[str | None] = mapped_column(
+        ForeignKey("interview_questions.id", ondelete="SET NULL"), index=True
+    )
+    criterion_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_criteria.id", ondelete="RESTRICT"), index=True
+    )
+    linked_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    segment: Mapped[InterviewTranscriptSegment] = relationship(back_populates="links")

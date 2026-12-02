@@ -175,3 +175,107 @@ class InterviewDetailResponse(InterviewSummaryResponse):
     consents: list[ConsentResponse]
     assessment_runs: list[AssessmentRunResponse]
     questions: list[InterviewQuestionResponse]
+
+
+class AudioEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    attempt: int
+    message: str
+    created_at: datetime
+
+
+class AudioAssetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    session_id: str
+    consent_id: str
+    original_filename: str
+    media_type: str
+    size_bytes: int
+    duration_seconds: float | None
+    sample_rate: int | None
+    channels: int | None
+    status: str
+    attempt_count: int
+    max_attempts: int
+    error_code: str | None
+    last_error: str | None
+    model_name: str
+    engine_version: str
+    language: str | None
+    latency_ms: int | None
+    created_at: datetime
+    processed_at: datetime | None
+    purged_at: datetime | None
+    purge_reason: str | None
+    events: list[AudioEventResponse] = Field(default_factory=list)
+
+
+class TranscriptRevisionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    revision_number: int
+    text: str
+    status: str
+    change_note: str | None
+    edited_by: str
+    created_at: datetime
+
+
+class TranscriptLinkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    segment_id: str
+    question_id: str | None
+    criterion_id: str
+    linked_by: str
+    note: str | None
+    created_at: datetime
+
+
+class TranscriptLinkCreate(BaseModel):
+    segment_id: str = Field(min_length=1)
+    question_id: str | None = None
+    criterion_id: str = Field(min_length=1)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class TranscriptSegmentResponse(BaseModel):
+    id: str
+    audio_asset_id: str
+    segment_index: int
+    start_seconds: float
+    end_seconds: float
+    speaker_label: str | None
+    uncertainty: float | None
+    current_revision_number: int
+    current_revision: TranscriptRevisionResponse
+    redacted_at: datetime | None
+    revisions: list[TranscriptRevisionResponse]
+    links: list[TranscriptLinkResponse]
+
+
+class TranscriptSegmentRevisionCreate(BaseModel):
+    text: str | None = Field(default=None, min_length=1, max_length=10_000)
+    status: Literal["proposed", "approved", "redacted"] | None = None
+    speaker_label: str | None = Field(default=None, max_length=40)
+    change_note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def require_change(self) -> "TranscriptSegmentRevisionCreate":
+        if self.text is None and self.status is None and self.speaker_label is None:
+            raise ValueError("Provide updated text, status, or speaker_label")
+        return self
+
+
+class InterviewTranscriptResponse(BaseModel):
+    session_id: str
+    disclaimer: str
+    has_active_consent: bool
+    audio_assets: list[AudioAssetResponse]
+    segments: list[TranscriptSegmentResponse]

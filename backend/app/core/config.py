@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     ocr_language: str = "eng"
     ocr_dpi: int = Field(default=150, ge=72, le=600)
     resume_max_attempts: int = 3
+    max_audio_size_bytes: int = 25 * 1024 * 1024
+    max_audio_duration_seconds: float = 1800.0
+    audio_max_attempts: int = 3
+    transcription_model: str = "openai/whisper-tiny"
+    transcription_device: str = "cpu"
     task_always_eager: bool = False
     embedding_provider: Literal["bge", "minilm", "hash"] = "bge"
     embedding_model: str = "BAAI/bge-small-en-v1.5"

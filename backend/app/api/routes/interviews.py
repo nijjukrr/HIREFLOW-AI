@@ -1,12 +1,17 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from backend.app.api.deps import CurrentPrincipal, DbSession, Principal, require_roles
 from backend.app.core.config import get_settings
 from backend.app.db.models import (
+    EvaluationCriterion,
+    InterviewAudioAsset,
+    InterviewAudioEvent,
+    InterviewAudioStatus,
     InterviewConsent,
     InterviewQuestion,
     InterviewQuestionRevision,
@@ -14,8 +19,14 @@ from backend.app.db.models import (
     InterviewSession,
     InterviewSessionInterviewer,
     InterviewStatus,
+    InterviewTranscriptLink,
+    InterviewTranscriptRevision,
+    InterviewTranscriptSegment,
+    InterviewTranscriptStatus,
     Role,
+    new_id,
 )
+from backend.app.interviews.audio import validate_wav_upload
 from backend.app.interviews.service import (
     create_session,
     current_revision,
@@ -28,8 +39,17 @@ from backend.app.interviews.service import (
     tenant_session_or_404,
     valid_interviewer,
 )
+from backend.app.interviews.transcription import (
+    REDACTED_PLACEHOLDER,
+    active_consent_for_session,
+    audio_storage_key,
+    enqueue_audio_transcription,
+    purge_session_audio_and_redact_transcripts,
+)
+from backend.app.resumes.storage import PrivateFileStorage
 from backend.app.schemas.interviews import (
     AssessmentRunResponse,
+    AudioAssetResponse,
     ConsentCreate,
     ConsentResponse,
     ConsentRevoke,
@@ -39,10 +59,16 @@ from backend.app.schemas.interviews import (
     InterviewerResponse,
     InterviewQuestionResponse,
     InterviewSummaryResponse,
+    InterviewTranscriptResponse,
     InterviewUpdate,
     QuestionGenerationRequest,
     QuestionProviderAvailability,
     QuestionRevisionCreate,
+    TranscriptLinkCreate,
+    TranscriptLinkResponse,
+    TranscriptRevisionResponse,
+    TranscriptSegmentResponse,
+    TranscriptSegmentRevisionCreate,
 )
 
 router = APIRouter(prefix="/interviews", tags=["interviews"])
@@ -229,6 +255,10 @@ def revoke_interview_consent(
     if consent is None:
         raise HTTPException(status_code=404, detail="Consent record not found")
     revoke_consent(consent, actor_id=principal.user.id, reason=payload.reason, session=session)
+    storage = PrivateFileStorage(get_settings().private_storage_root)
+    purge_session_audio_and_redact_transcripts(
+        db, session, actor_id=principal.user.id, reason=payload.reason, storage=storage
+    )
     db.commit()
     db.refresh(consent)
     return ConsentResponse.model_validate(consent)
@@ -322,3 +352,312 @@ def revise_question(
     db.commit()
     db.refresh(question)
     return question_response(question)
+
+
+TRANSCRIPT_DISCLAIMER = (
+    "Speech-to-text transcription only (openai/whisper-tiny). Uncertainty reflects acoustic "
+    "recognition confidence, not candidate capability. Human review and approval are required."
+)
+
+
+def _segment_response(segment: InterviewTranscriptSegment) -> TranscriptSegmentResponse:
+    revs = sorted(segment.revisions, key=lambda r: r.revision_number)
+    current = revs[-1]
+    is_redacted = (
+        segment.redacted_at is not None
+        or current.status == InterviewTranscriptStatus.redacted
+    )
+    return TranscriptSegmentResponse(
+        id=segment.id,
+        audio_asset_id=segment.audio_asset_id,
+        segment_index=segment.segment_index,
+        start_seconds=segment.start_seconds,
+        end_seconds=segment.end_seconds,
+        speaker_label=None if is_redacted else segment.speaker_label,
+        uncertainty=segment.uncertainty,
+        current_revision_number=segment.current_revision_number,
+        current_revision=TranscriptRevisionResponse(
+            id=current.id,
+            revision_number=current.revision_number,
+            text=REDACTED_PLACEHOLDER if is_redacted else current.text,
+            status=current.status.value,
+            change_note=current.change_note,
+            edited_by=current.edited_by,
+            created_at=current.created_at,
+        ),
+        redacted_at=segment.redacted_at,
+        revisions=[
+            TranscriptRevisionResponse(
+                id=r.id,
+                revision_number=r.revision_number,
+                text=REDACTED_PLACEHOLDER if is_redacted else r.text,
+                status=r.status.value,
+                change_note=r.change_note,
+                edited_by=r.edited_by,
+                created_at=r.created_at,
+            )
+            for r in revs
+        ],
+        links=[TranscriptLinkResponse.model_validate(lk) for lk in segment.links],
+    )
+
+
+@router.post(
+    "/{session_id}/audio",
+    response_model=AudioAssetResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def upload_interview_audio(
+    session_id: str,
+    principal: InterviewEditor,
+    db: DbSession,
+    file: Annotated[UploadFile, File(...)],
+) -> AudioAssetResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    consent = active_consent_for_session(
+        db, session_id=session.id, organization_id=principal.organization_id
+    )
+    if consent is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Active interview consent is required before uploading audio",
+        )
+
+    settings = get_settings()
+    raw = await file.read()
+    validated = validate_wav_upload(
+        filename=file.filename,
+        content_type=file.content_type,
+        content=raw,
+        max_size_bytes=settings.max_audio_size_bytes,
+        max_duration_seconds=settings.max_audio_duration_seconds,
+    )
+
+    asset_id = new_id()
+    key = audio_storage_key(principal.organization_id, session.id, asset_id)
+    storage = PrivateFileStorage(settings.private_storage_root)
+    storage.save(key, validated.content)
+
+    asset = InterviewAudioAsset(
+        id=asset_id,
+        organization_id=principal.organization_id,
+        session_id=session.id,
+        consent_id=consent.id,
+        original_filename=validated.filename,
+        media_type=validated.media_type,
+        size_bytes=len(validated.content),
+        duration_seconds=validated.duration_seconds,
+        sample_rate=validated.sample_rate,
+        channels=validated.channels,
+        content_hash=validated.content_hash,
+        storage_key=key,
+        status=InterviewAudioStatus.queued,
+        attempt_count=0,
+        max_attempts=settings.audio_max_attempts,
+        model_name=settings.transcription_model,
+        uploaded_by=principal.user.id,
+    )
+    db.add(asset)
+    db.add(
+        InterviewAudioEvent(
+            organization_id=principal.organization_id,
+            audio_asset_id=asset.id,
+            status=InterviewAudioStatus.queued,
+            attempt=0,
+            message="Audio validated and queued for local Whisper Tiny transcription.",
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        storage.delete(key)
+        raise HTTPException(
+            status_code=409, detail="Duplicate audio file for this session"
+        ) from exc
+
+    enqueue_audio_transcription(asset.id, bind=db.get_bind())
+    db.refresh(asset)
+    return AudioAssetResponse.model_validate(asset)
+
+
+@router.get("/{session_id}/audio", response_model=list[AudioAssetResponse])
+def list_interview_audio(
+    session_id: str, principal: CurrentPrincipal, db: DbSession
+) -> list[AudioAssetResponse]:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    return [AudioAssetResponse.model_validate(item) for item in session.audio_assets]
+
+
+@router.get("/{session_id}/transcript", response_model=InterviewTranscriptResponse)
+def get_interview_transcript(
+    session_id: str, principal: CurrentPrincipal, db: DbSession
+) -> InterviewTranscriptResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    has_consent = (
+        active_consent_for_session(
+            db, session_id=session.id, organization_id=principal.organization_id
+        )
+        is not None
+    )
+    segments = sorted(session.transcript_segments, key=lambda s: (s.created_at, s.segment_index))
+    return InterviewTranscriptResponse(
+        session_id=session.id,
+        disclaimer=TRANSCRIPT_DISCLAIMER,
+        has_active_consent=has_consent,
+        audio_assets=[AudioAssetResponse.model_validate(a) for a in session.audio_assets],
+        segments=[_segment_response(seg) for seg in segments],
+    )
+
+
+@router.patch(
+    "/{session_id}/transcript/segments/{segment_id}",
+    response_model=TranscriptSegmentResponse,
+)
+def revise_transcript_segment(
+    session_id: str,
+    segment_id: str,
+    payload: TranscriptSegmentRevisionCreate,
+    principal: InterviewEditor,
+    db: DbSession,
+) -> TranscriptSegmentResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    segment = db.scalar(
+        select(InterviewTranscriptSegment).where(
+            InterviewTranscriptSegment.id == segment_id,
+            InterviewTranscriptSegment.session_id == session.id,
+            InterviewTranscriptSegment.organization_id == principal.organization_id,
+        )
+    )
+    if segment is None:
+        raise HTTPException(status_code=404, detail="Transcript segment not found")
+    if segment.redacted_at is not None:
+        raise HTTPException(status_code=409, detail="Redacted transcript segments cannot be edited")
+
+    revs = sorted(segment.revisions, key=lambda r: r.revision_number)
+    previous = revs[-1]
+    next_rev = segment.current_revision_number + 1
+    next_status = (
+        InterviewTranscriptStatus(payload.status)
+        if payload.status
+        else (InterviewTranscriptStatus.proposed if payload.text else previous.status)
+    )
+    next_text = (
+        REDACTED_PLACEHOLDER
+        if next_status == InterviewTranscriptStatus.redacted
+        else (payload.text or previous.text)
+    )
+    if next_status == InterviewTranscriptStatus.redacted:
+        segment.original_text = REDACTED_PLACEHOLDER
+        segment.speaker_label = None
+        segment.redacted_at = datetime.now(UTC)
+        for rev in revs:
+            rev.text = REDACTED_PLACEHOLDER
+            rev.status = InterviewTranscriptStatus.redacted
+    elif payload.speaker_label is not None:
+        segment.speaker_label = payload.speaker_label
+
+    segment.current_revision_number = next_rev
+    db.add(
+        InterviewTranscriptRevision(
+            organization_id=principal.organization_id,
+            segment_id=segment.id,
+            revision_number=next_rev,
+            text=next_text,
+            status=next_status,
+            change_note=payload.change_note,
+            edited_by=principal.user.id,
+        )
+    )
+    db.commit()
+    db.refresh(segment)
+    return _segment_response(segment)
+
+
+@router.post(
+    "/{session_id}/transcript/links",
+    response_model=TranscriptLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def link_transcript_segment(
+    session_id: str,
+    payload: TranscriptLinkCreate,
+    principal: InterviewEditor,
+    db: DbSession,
+) -> TranscriptLinkResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    segment = db.scalar(
+        select(InterviewTranscriptSegment).where(
+            InterviewTranscriptSegment.id == payload.segment_id,
+            InterviewTranscriptSegment.session_id == session.id,
+            InterviewTranscriptSegment.organization_id == principal.organization_id,
+        )
+    )
+    if segment is None:
+        raise HTTPException(status_code=404, detail="Transcript segment not found")
+    if segment.redacted_at is not None:
+        raise HTTPException(status_code=409, detail="Redacted segments cannot be linked")
+    current_rev = sorted(segment.revisions, key=lambda r: r.revision_number)[-1]
+    if current_rev.status != InterviewTranscriptStatus.approved:
+        raise HTTPException(
+            status_code=409, detail="Only approved transcript segments can be linked"
+        )
+
+    criterion = db.scalar(
+        select(EvaluationCriterion).where(
+            EvaluationCriterion.id == payload.criterion_id,
+            EvaluationCriterion.configuration_id == session.configuration_id,
+            EvaluationCriterion.organization_id == principal.organization_id,
+        )
+    )
+    if criterion is None:
+        raise HTTPException(status_code=404, detail="Criterion not found for this interview")
+
+    if payload.question_id is not None:
+        question = db.scalar(
+            select(InterviewQuestion).where(
+                InterviewQuestion.id == payload.question_id,
+                InterviewQuestion.session_id == session.id,
+                InterviewQuestion.organization_id == principal.organization_id,
+            )
+        )
+        if question is None:
+            raise HTTPException(status_code=404, detail="Interview question not found")
+
+    link = InterviewTranscriptLink(
+        organization_id=principal.organization_id,
+        session_id=session.id,
+        segment_id=segment.id,
+        question_id=payload.question_id,
+        criterion_id=criterion.id,
+        linked_by=principal.user.id,
+        note=payload.note,
+    )
+    db.add(link)
+    db.commit()
+    db.refresh(link)
+    return TranscriptLinkResponse.model_validate(link)
+
+
+@router.delete(
+    "/{session_id}/transcript/links/{link_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def unlink_transcript_segment(
+    session_id: str,
+    link_id: str,
+    principal: InterviewEditor,
+    db: DbSession,
+) -> None:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    link = db.scalar(
+        select(InterviewTranscriptLink).where(
+            InterviewTranscriptLink.id == link_id,
+            InterviewTranscriptLink.session_id == session.id,
+            InterviewTranscriptLink.organization_id == principal.organization_id,
+        )
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail="Transcript link not found")
+    db.delete(link)
+    db.commit()
