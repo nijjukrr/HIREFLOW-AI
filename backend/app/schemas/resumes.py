@@ -10,7 +10,7 @@ class StrictModel(BaseModel):
 
 class EvidenceReference(StrictModel):
     page_number: int = Field(ge=1)
-    source_kind: Literal["pdf_page", "docx_logical_page"]
+    source_kind: Literal["pdf_page", "pdf_ocr_page", "docx_logical_page"]
     snippet: str = Field(min_length=1, max_length=500)
     start_offset: int = Field(ge=0)
     end_offset: int = Field(ge=1)

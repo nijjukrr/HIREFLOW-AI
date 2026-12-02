@@ -37,8 +37,19 @@ def classification_metrics(observations: list[LabeledObservation]) -> dict[str, 
         else 0.0
         for state in states
     ]
+    f1_scores = [
+        2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        for precision, recall in zip(precisions, recalls, strict=True)
+    ]
     claimed = [item for item in observations if item.positive_claim_supported is not None]
     supported = sum(item.positive_claim_supported is True for item in claimed)
+    verification_expected = [
+        item for item in observations if item.expected == EvidenceState.requires_human_verification
+    ]
+    verification_found = sum(
+        item.predicted == EvidenceState.requires_human_verification
+        for item in verification_expected
+    )
     return {
         "case_count": len(observations),
         "accuracy": round(
@@ -46,6 +57,12 @@ def classification_metrics(observations: list[LabeledObservation]) -> dict[str, 
         ),
         "macro_precision": round(sum(precisions) / len(states), 4),
         "macro_recall": round(sum(recalls) / len(states), 4),
+        "macro_f1": round(sum(f1_scores) / len(states), 4),
+        "human_verification_recall": round(
+            verification_found / len(verification_expected), 4
+        )
+        if verification_expected
+        else 1.0,
         "evidence_support_rate": round(supported / len(claimed), 4) if claimed else 1.0,
         "unsupported_claim_rate": round((len(claimed) - supported) / len(claimed), 4)
         if claimed

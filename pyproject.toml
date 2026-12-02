@@ -40,6 +40,9 @@ packages = ["backend/app"]
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
 addopts = "-q --strict-markers"
+markers = [
+  "live_bge: downloads and runs the real BGE-small model; excluded from normal CI",
+]
 
 [tool.ruff]
 line-length = 100

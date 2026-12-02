@@ -57,6 +57,22 @@ python -c "from sentence_transformers import SentenceTransformer; SentenceTransf
 
 Subsequent execution can use the local Hugging Face cache offline. Configure the standard Hugging Face cache environment variables when the cache must live on a persistent volume. A missing dependency, inaccessible model, or invalid model output raises an actionable error; production never falls back silently. The provider is cached per provider/model/device configuration, so a process loads one model instance rather than one per request. Model initialization and inference calls are lock-protected for safe shared use within the process; batch embedding is a future optimization.
 
+### Optional PDF OCR
+
+Native PDF extraction always runs first. OCR is attempted only for pages below
+`OCR_MIN_CHARS_PER_PAGE` and only when `OCR_ENABLED=true`. PyMuPDF OCR requires Tesseract and the
+configured language data on the host. OCR-derived pages are labeled `pdf_ocr_page`; failures are
+normalized and never replace usable native text.
+
+For Docker, build the API and worker with Tesseract only when OCR is required:
+
+```bash
+docker compose build --build-arg INSTALL_OCR=true api worker
+```
+
+OCR remains disabled until explicitly configured. The normal image build never downloads a BGE
+model or runs OCR.
+
 ## Commands
 
 ```bash

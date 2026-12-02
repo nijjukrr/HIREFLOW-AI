@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     max_resume_size_bytes: int = 10 * 1024 * 1024
     max_resume_pages: int = 100
     max_docx_uncompressed_bytes: int = 50 * 1024 * 1024
+    ocr_enabled: bool = False
+    ocr_min_chars_per_page: int = Field(default=20, ge=1, le=1_000)
+    ocr_language: str = "eng"
+    ocr_dpi: int = Field(default=150, ge=72, le=600)
     resume_max_attempts: int = 3
     task_always_eager: bool = False
     embedding_provider: Literal["bge", "minilm", "hash"] = "bge"
@@ -26,7 +30,7 @@ class Settings(BaseSettings):
     embedding_device: str = "cpu"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
-    @field_validator("embedding_model", "embedding_device")
+    @field_validator("embedding_model", "embedding_device", "ocr_language")
     @classmethod
     def validate_embedding_text(cls, value: str) -> str:
         value = value.strip()

@@ -40,3 +40,15 @@ def test_instruction_like_resume_text_is_flagged_not_executed():
     assert [skill.name for skill in profile.skills] == ["Python"]
     assert profile.safety_flags == ["instruction_like_content_detected"]
 
+
+def test_ocr_provenance_flows_into_extracted_evidence():
+    parsed = ParsedResume(
+        pages=[PageText(3, "Morgan Example\nSkills\nPython", "pdf_ocr_page")]
+    )
+
+    profile = extract_candidate_profile(parsed)
+
+    assert profile.full_name.evidence.page_number == 3
+    assert profile.full_name.evidence.source_kind == "pdf_ocr_page"
+    assert profile.skills[0].evidence.source_kind == "pdf_ocr_page"
+

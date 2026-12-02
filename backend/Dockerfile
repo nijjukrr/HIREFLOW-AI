@@ -1,10 +1,16 @@
 FROM python:3.13-slim AS base
 
+ARG INSTALL_OCR=false
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/home/hireflow/.cache/huggingface
 
 RUN addgroup --system hireflow && adduser --system --ingroup hireflow hireflow
+RUN if [ "$INSTALL_OCR" = "true" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends tesseract-ocr && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
 WORKDIR /app
 COPY pyproject.toml README.md alembic.ini ./
 COPY backend ./backend

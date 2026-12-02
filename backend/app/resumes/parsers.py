@@ -47,10 +47,30 @@ def parse_pdf(content: bytes) -> ParsedResume:
             raise ResumeParseError("encrypted_pdf", "Password-protected PDFs are not supported")
         if document.page_count > settings.max_resume_pages:
             raise ResumeParseError("too_many_pages", "The PDF contains too many pages")
-        pages = [
-            PageText(page_number=index + 1, text=page.get_text("text"), source_kind="pdf_page")
-            for index, page in enumerate(document)
-        ]
+        pages = []
+        ocr_failed = False
+        for index, page in enumerate(document):
+            text = page.get_text("text")
+            source_kind = "pdf_page"
+            if settings.ocr_enabled and len(text.strip()) < settings.ocr_min_chars_per_page:
+                try:
+                    text_page = page.get_textpage_ocr(
+                        language=settings.ocr_language,
+                        dpi=settings.ocr_dpi,
+                        full=True,
+                    )
+                    ocr_text = page.get_text("text", textpage=text_page)
+                    if len(ocr_text.strip()) > len(text.strip()):
+                        text = ocr_text
+                        source_kind = "pdf_ocr_page"
+                except Exception:
+                    ocr_failed = True
+            pages.append(PageText(index + 1, text, source_kind))
+        if ocr_failed and not any(page.text.strip() for page in pages):
+            raise ResumeParseError(
+                "ocr_failed",
+                "No native text was found and the optional OCR fallback failed",
+            )
         return _require_text(pages)
     finally:
         document.close()

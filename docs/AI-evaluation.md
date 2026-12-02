@@ -1,6 +1,6 @@
 # AI evaluation strategy
 
-M3 includes an eight-case synthetic regression reference set. On 1 December 2026 it measured 100% state accuracy, 100% macro precision, 100% macro recall, 100% evidence-support rate, and 0% unsupported-claim rate. These are deterministic CI regression results on deliberately small synthetic cases, not estimates of real-world hiring accuracy. Production quality remains **not measured** until a locked, licensed, independently reviewed dataset is run.
+M3 includes a 20-case, versioned synthetic regression benchmark that exercises retrieval and the decision engine. On 2 December 2026 it measured 0.8421 retrieval precision, 1.0 retrieval recall, 0.9143 retrieval F1, 1.0 state accuracy and macro F1, 1.0 human-verification recall, and 0 unsupported-claim rate. See [the benchmark report](evaluation-benchmark.md). These are deterministic developer-regression results, not estimates of real-world hiring accuracy. Production quality remains **not measured** until a locked, licensed, independently reviewed dataset is run.
 
 Two local browser-E2E evaluations using SQLite and the offline fallback measured 11.698–14.642 ms engine latency (13.170 ms mean). This excludes resume processing and network/UI time and is not a production benchmark.
 
