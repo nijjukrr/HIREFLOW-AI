@@ -165,7 +165,15 @@ export function InterviewSummarySection({
         <p className="text-xs text-slate-500">Loading interview summary...</p>
       )}
 
-      {!summaryQuery.isLoading && !summary && (
+      {summaryQuery.isError && (
+        <div className="rounded border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800" role="alert">
+          {summaryQuery.error instanceof ApiError
+            ? summaryQuery.error.message
+            : "Failed to load interview summary."}
+        </div>
+      )}
+
+      {!summaryQuery.isLoading && !summaryQuery.isError && !summary && (
         <p className="text-xs text-slate-600">
           No interview summary generated yet. Run answer evidence analysis first, then generate a
           summary.
@@ -229,6 +237,7 @@ export function InterviewSummarySection({
                   <button
                     type="button"
                     onClick={() => setShowHistory((v) => !v)}
+                    aria-expanded={showHistory}
                     className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
                   >
                     <History className="h-3.5 w-3.5" />

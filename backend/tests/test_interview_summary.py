@@ -275,6 +275,36 @@ def test_summary_uses_effective_reviewed_states_and_exact_evidence(
     assert "Python and FastAPI" in direct_q["segments"][0]["text"]
 
 
+def test_rejected_finding_requires_human_verification_in_summary(client, db, synthetic_pdf):
+    token, uid = _register(client, "sum-rejected@example.com", "Sum Rejected Org")
+    hdr = {"Authorization": f"Bearer {token}"}
+    sess_id, _, _ = _setup_session_with_transcript(client, db, token, uid, synthetic_pdf)
+    assert client.post(
+        f"/api/v1/interviews/{sess_id}/answer-evidence/analyze",
+        headers=hdr,
+        json={"provider": "deterministic"},
+    ).status_code == 201
+    finding = client.get(
+        f"/api/v1/interviews/{sess_id}/answer-evidence", headers=hdr
+    ).json()["findings"][0]
+    assert client.post(
+        f"/api/v1/interviews/{sess_id}/answer-evidence/findings/{finding['id']}/reviews",
+        headers=hdr,
+        json={"decision": "rejected", "comment": "Automated classification is unsupported"},
+    ).status_code == 201
+
+    generated = client.post(
+        f"/api/v1/interviews/{sess_id}/summary/generate",
+        headers=hdr,
+        json={"provider": "deterministic"},
+    )
+    assert generated.status_code == 201
+    payload = generated.json()["summary"]["current_revision"]["structured_payload"]
+    item = next(row for row in payload["question_summaries"] if row["finding_id"] == finding["id"])
+    assert item["effective_state"] == "requires_human_verification"
+    assert "reviewer rejected" in item["summary"].lower()
+
+
 def test_summary_edit_approve_stale_and_preserve_approved_revision(
     client, db, synthetic_pdf
 ):
@@ -318,6 +348,20 @@ def test_summary_edit_approve_stale_and_preserve_approved_revision(
     assert approved.json()["summary"]["current_revision"]["status"] == "approved"
     assert approved.json()["summary"]["current_revision_number"] == 3
     assert approved.json()["summary"]["is_stale"] is False
+
+    duplicate_approval = client.patch(
+        f"/api/v1/interviews/{sess_id}/summary",
+        headers=hdr,
+        json={"status": "approved"},
+    )
+    assert duplicate_approval.status_code == 409
+
+    combined_edit_approval = client.patch(
+        f"/api/v1/interviews/{sess_id}/summary",
+        headers=hdr,
+        json={"summary_text": "This edit must receive a separate approval.", "status": "approved"},
+    )
+    assert combined_edit_approval.status_code == 422
 
     # Mutate M5D via a new review decision -> summary becomes stale, approved revision preserved
     target_finding = m5d["findings"][0]

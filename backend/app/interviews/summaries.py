@@ -62,7 +62,7 @@ def _source_checksum(run: InterviewAnswerEvidenceRun) -> str:
                         "corrected_state": r.corrected_state.value if r.corrected_state else None,
                         "corrected_summary": r.corrected_summary,
                     }
-                    for r in f.reviews
+                    for r in sorted(f.reviews, key=lambda item: (item.created_at, item.id))
                 ],
             }
             for f in sorted(run.findings, key=lambda item: item.id)
@@ -239,8 +239,10 @@ def generate_interview_summary(
     return summary
 
 
-def _latest_summary(db: Session, session: InterviewSession) -> InterviewSummary | None:
-    return db.scalar(
+def _latest_summary(
+    db: Session, session: InterviewSession, *, for_update: bool = False
+) -> InterviewSummary | None:
+    statement = (
         select(InterviewSummary)
         .where(
             InterviewSummary.session_id == session.id,
@@ -248,6 +250,9 @@ def _latest_summary(db: Session, session: InterviewSession) -> InterviewSummary 
         )
         .order_by(InterviewSummary.created_at.desc())
     )
+    if for_update:
+        statement = statement.with_for_update()
+    return db.scalar(statement)
 
 
 def revise_interview_summary(
@@ -266,7 +271,7 @@ def revise_interview_summary(
         raise HTTPException(
             status_code=409, detail="Active interview consent is required to edit summaries"
         )
-    summary = _latest_summary(db, session)
+    summary = _latest_summary(db, session, for_update=True)
     if summary is None:
         raise HTTPException(status_code=404, detail="Interview summary not found")
     if summary.redacted_at is not None:
@@ -274,6 +279,11 @@ def revise_interview_summary(
 
     revs = sorted(summary.revisions, key=lambda r: r.revision_number)
     previous = revs[-1]
+    if (
+        status == InterviewSummaryStatus.approved.value
+        and previous.status == InterviewSummaryStatus.approved
+    ):
+        raise HTTPException(status_code=409, detail="Interview summary is already approved")
     next_rev = summary.current_revision_number + 1
     next_status = (
         InterviewSummaryStatus(status)

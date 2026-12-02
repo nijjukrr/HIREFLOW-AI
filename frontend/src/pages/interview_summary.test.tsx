@@ -252,4 +252,17 @@ describe("InterviewSummarySection", () => {
     expect(screen.getByText(/\[REDACTED\] — Consent revoked/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Edit summary/i })).not.toBeInTheDocument();
   });
+
+  it("shows summary load errors instead of an empty state", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ detail: "Summary service unavailable" }), { status: 503 }),
+      ),
+    );
+
+    renderSection(true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Summary service unavailable");
+    expect(screen.queryByText(/No interview summary generated yet/i)).not.toBeInTheDocument();
+  });
 });

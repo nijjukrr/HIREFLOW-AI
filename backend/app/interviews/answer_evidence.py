@@ -93,6 +93,12 @@ def _segment_text(seg: InterviewTranscriptSegment) -> str:
     return revs[-1].text[:MAX_SEGMENT_CHARS]
 
 
+def _latest_review(finding: InterviewAnswerFinding) -> InterviewAnswerFindingReview | None:
+    if not finding.reviews:
+        return None
+    return max(finding.reviews, key=lambda review: (review.created_at, review.id))
+
+
 def _classify_deterministic(
     criterion: EvaluationCriterion,
     segments: list[InterviewTranscriptSegment],
@@ -360,12 +366,18 @@ def build_answer_evidence_response(
         is_redacted = finding.redacted_at is not None
         eff_state = finding.finding_state
         eff_summary = REDACTED_PLACEHOLDER if is_redacted else finding.summary
-        if not is_redacted and finding.reviews:
-            last_rev = finding.reviews[-1]
-            if last_rev.corrected_state is not None:
-                eff_state = last_rev.corrected_state
-            if last_rev.corrected_summary is not None:
-                eff_summary = last_rev.corrected_summary
+        if not is_redacted and (last_rev := _latest_review(finding)) is not None:
+            if last_rev.decision == AnswerReviewDecision.rejected:
+                eff_state = AnswerFindingState.requires_human_verification
+                eff_summary = (
+                    last_rev.corrected_summary
+                    or "A reviewer rejected the automated finding; human verification is required."
+                )
+            else:
+                if last_rev.corrected_state is not None:
+                    eff_state = last_rev.corrected_state
+                if last_rev.corrected_summary is not None:
+                    eff_summary = last_rev.corrected_summary
 
         seg_refs: list[AnswerEvidenceSegmentRef] = []
         if not is_redacted:

@@ -376,6 +376,8 @@ class InterviewSummaryRevisionCreate(BaseModel):
     def require_change(self) -> "InterviewSummaryRevisionCreate":
         if self.summary_text is None and self.status is None:
             raise ValueError("Provide updated summary_text or status")
+        if self.summary_text is not None and self.status == "approved":
+            raise ValueError("Edit and approval must be recorded as separate revisions")
         return self
 
 
