@@ -21,7 +21,7 @@ FROM base AS migration
 USER hireflow
 
 FROM base AS runtime
-RUN pip install --no-cache-dir ".[semantic]"
+RUN pip install --no-cache-dir ".[semantic,gemini]"
 USER hireflow
 EXPOSE 8000
 CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

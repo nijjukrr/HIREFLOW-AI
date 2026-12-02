@@ -97,7 +97,7 @@ describe("Interview Intelligence", () => {
       consents: hasConsent ? [{ id: "consent-1", notice_version: "phase-a-v1", confirmation_method: "documented verbal consent", consented_at: "2026-12-02T00:00:00Z", recorded_by_id: "user-1", revoked_at: null, revoked_by_id: null, revocation_reason: null }] : [],
       assessment_runs: [],
       questions: generated ? [{
-        id: "question-1", criterion_id: "criterion-1", criterion_name: "Python", question_type: "technical", source_gap_state: "demonstrated", supporting_evidence_ids: ["evidence-1"], rationale: "Verify the resume evidence.", original_text: "Describe the Python work shown in your resume.", current_revision_number: revision,
+        id: "question-1", assessment_run_id: "run-1", criterion_id: "criterion-1", criterion_name: "Python", question_type: "technical", source_gap_state: "demonstrated", supporting_evidence_ids: ["evidence-1"], purpose: "Verify Python experience", rationale: "Verify the resume evidence.", expected_evidence_type: "specific example", original_text: "Describe the Python work shown in your resume.", current_revision_number: revision,
         current_revision: { id: `revision-${revision}`, revision_number: revision, question_text: revision === 1 ? "Describe the Python work shown in your resume." : "Explain your Python contribution and its outcome.", status: approved ? "approved" : "proposed", change_note: revision === 1 ? "Deterministic generation" : "Make outcome explicit", edited_by_id: "user-1", created_at: "2026-12-02T00:00:00Z" },
         revisions: [{ id: "revision-1", revision_number: 1, question_text: "Describe the Python work shown in your resume.", status: "proposed", change_note: "Deterministic generation", edited_by_id: "user-1", created_at: "2026-12-02T00:00:00Z" }],
       }] : [],
@@ -114,9 +114,12 @@ describe("Interview Intelligence", () => {
     }));
 
     renderRoute("/interviews/session-1");
+    expect(await screen.findByText(/Gemini is unavailable in this environment/i)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Gemini" })).toBeDisabled();
     fireEvent.click(await screen.findByRole("button", { name: "Generate questions" }));
     expect((await screen.findAllByText("Describe the Python work shown in your resume.")).length).toBeGreaterThan(0);
-    expect(screen.getByText("1 evidence reference")).toBeInTheDocument();
+    expect(screen.getByText("Supporting evidence (1)")).toBeInTheDocument();
+    expect(screen.getByText("specific example")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Explain your Python contribution and its outcome." } });
     fireEvent.click(screen.getByRole("button", { name: "Save revision" }));

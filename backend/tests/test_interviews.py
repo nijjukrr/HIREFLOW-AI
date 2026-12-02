@@ -1,4 +1,14 @@
-from backend.app.db.models import Membership, Role
+import pytest
+from sqlalchemy import select
+
+from backend.app.db.models import EvidenceState, InterviewSession, Membership, Role
+from backend.app.interviews.providers import (
+    GeneratedQuestion,
+    GeneratedQuestionSet,
+    ProviderResult,
+    QuestionProviderError,
+)
+from backend.app.interviews.service import generate_questions
 
 
 def _register(client, email: str, organization: str) -> tuple[dict[str, str], dict]:
@@ -223,3 +233,96 @@ def test_assessment_run_is_reproducible_and_idempotent(client, synthetic_pdf):
     detail = client.get(f"/api/v1/interviews/{session_id}", headers=owner).json()
     assert len(detail["assessment_runs"]) == 1
     assert len(detail["questions"]) == 2
+
+
+class _FakeProvider:
+    name = "gemini"
+    model_name = "mock-gemini"
+
+    def __init__(self, questions=None, error=None):
+        self.questions = questions
+        self.error = error
+
+    def generate(self, plan):
+        if self.error:
+            raise self.error
+        return ProviderResult(
+            output=GeneratedQuestionSet(questions=self.questions),
+            provider_name=self.name,
+            model_name=self.model_name,
+            latency_ms=12,
+            input_tokens=10,
+            output_tokens=20,
+        )
+
+
+def _generated(criterion_id, evidence_ids, state=EvidenceState.demonstrated):
+    return GeneratedQuestion(
+        criterion_id=criterion_id,
+        question_text="Please explain the specific implementation decisions you made.",
+        question_type="technical",
+        purpose="Verify job-relevant evidence",
+        expected_evidence_type="specific_example",
+        source_gap_state=state,
+        supporting_evidence_ids=evidence_ids,
+        generation_rationale="Grounded in the authorized snapshot",
+    )
+
+
+def test_gemini_disabled_and_provider_availability(client, synthetic_pdf):
+    owner, _ = _register(client, "disabled-owner@example.com", "Disabled Gemini Org")
+    job_id, candidate_id = _foundation(client, owner, synthetic_pdf)
+    session_id = _create_session(client, owner, job_id, candidate_id).json()["id"]
+    availability = client.get("/api/v1/interviews/providers", headers=owner)
+    assert availability.status_code == 200
+    assert availability.json()["gemini_enabled"] is False
+    response = client.post(
+        f"/api/v1/interviews/{session_id}/questions/generate",
+        headers=owner,
+        json={"provider": "gemini"},
+    )
+    assert response.status_code == 409
+
+
+def test_provider_ids_are_validated_and_fallback_is_recorded(client, db, synthetic_pdf):
+    owner, _ = _register(client, "provider-owner@example.com", "Provider Validation Org")
+    job_id, candidate_id = _foundation(client, owner, synthetic_pdf)
+    session_id = _create_session(client, owner, job_id, candidate_id).json()["id"]
+    session = db.scalar(select(InterviewSession).where(InterviewSession.id == session_id))
+    criterion = session.configuration.criteria[0]
+    with pytest.raises(Exception, match="invalid criterion ID"):
+        generate_questions(
+            db,
+            session=session,
+            actor_id=session.created_by,
+            provider_name="gemini",
+            question_count=1,
+            provider=_FakeProvider([_generated("unknown", [], EvidenceState.demonstrated)]),
+        )
+    with pytest.raises(Exception, match="invalid evidence ID"):
+        generate_questions(
+            db,
+            session=session,
+            actor_id=session.created_by,
+            provider_name="gemini",
+            question_count=1,
+            provider=_FakeProvider(
+                [_generated(criterion.id, ["cross-tenant-or-unknown"], EvidenceState.demonstrated)]
+            ),
+        )
+
+    run = generate_questions(
+        db,
+        session=session,
+        actor_id=session.created_by,
+        provider_name="gemini",
+        question_count=1,
+        fallback_to_deterministic=True,
+        provider=_FakeProvider(error=QuestionProviderError("synthetic outage")),
+    )
+    assert run.requested_provider == "gemini"
+    assert run.provider_name == "deterministic"
+    assert run.fallback_reason == "synthetic outage"
+    assert run.output_checksum
+    assert run.validation_status == "valid"
+    assert criterion.id == run.questions[0].criterion_id

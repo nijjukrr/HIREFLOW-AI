@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from backend.app.api.deps import CurrentPrincipal, DbSession, Principal, require_roles
+from backend.app.core.config import get_settings
 from backend.app.db.models import (
     InterviewConsent,
     InterviewQuestion,
@@ -39,6 +40,8 @@ from backend.app.schemas.interviews import (
     InterviewQuestionResponse,
     InterviewSummaryResponse,
     InterviewUpdate,
+    QuestionGenerationRequest,
+    QuestionProviderAvailability,
     QuestionRevisionCreate,
 )
 
@@ -46,6 +49,16 @@ router = APIRouter(prefix="/interviews", tags=["interviews"])
 InterviewEditor = Annotated[
     Principal, Depends(require_roles(Role.owner, Role.admin, Role.recruiter))
 ]
+
+
+@router.get("/providers", response_model=QuestionProviderAvailability)
+def question_providers(principal: CurrentPrincipal) -> QuestionProviderAvailability:
+    settings = get_settings()
+    return QuestionProviderAvailability(
+        gemini_enabled=settings.gemini_enabled,
+        gemini_configured=bool(settings.gemini_api_key.strip() and settings.gemini_model.strip()),
+        gemini_model=settings.gemini_model.strip() or None,
+    )
 
 
 @router.post("", response_model=InterviewDetailResponse, status_code=status.HTTP_201_CREATED)
@@ -227,10 +240,22 @@ def revoke_interview_consent(
     status_code=status.HTTP_201_CREATED,
 )
 def prepare_questions(
-    session_id: str, principal: InterviewEditor, db: DbSession
+    session_id: str,
+    principal: InterviewEditor,
+    db: DbSession,
+    payload: QuestionGenerationRequest | None = None,
 ) -> AssessmentRunResponse:
+    payload = payload or QuestionGenerationRequest()
     session = tenant_session_or_404(db, session_id, principal.organization_id)
-    run = generate_questions(db, session=session, actor_id=principal.user.id)
+    run = generate_questions(
+        db,
+        session=session,
+        actor_id=principal.user.id,
+        provider_name=payload.provider,
+        question_count=payload.question_count,
+        focus=payload.focus,
+        fallback_to_deterministic=payload.fallback_to_deterministic,
+    )
     return AssessmentRunResponse(
         id=run.id,
         configuration_id=run.configuration_id,
@@ -238,6 +263,18 @@ def prepare_questions(
         evaluation_id=run.evaluation_id,
         engine_version=run.engine_version,
         input_checksum=run.input_checksum,
+        output_checksum=run.output_checksum,
+        requested_provider=run.requested_provider,
+        provider_name=run.provider_name,
+        model_name=run.model_name,
+        prompt_template_version=run.prompt_template_version,
+        output_schema_version=run.output_schema_version,
+        generation_status=run.generation_status,
+        validation_status=run.validation_status,
+        latency_ms=run.latency_ms,
+        input_tokens=run.input_tokens,
+        output_tokens=run.output_tokens,
+        fallback_reason=run.fallback_reason,
         created_at=run.created_at,
     )
 

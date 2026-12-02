@@ -94,3 +94,13 @@ npm run build
 
 Add an Alembic migration for schema changes. Scope every organization query. Store AI prompt/schema/provider versions with outputs. Add tests for success, boundary, failure, and cross-tenant behavior. Do not log candidate content. Document architectural changes as ADRs and actual benchmark runs in a reproducible results artifact.
 
+## Optional Gemini interview questions
+
+Gemini question generation uses the official google-genai SDK from the gemini project extra.
+It is disabled by default. Configure GEMINI_ENABLED=true, GEMINI_API_KEY, GEMINI_MODEL,
+GEMINI_TIMEOUT_SECONDS (default 30), and GEMINI_MAX_OUTPUT_TOKENS (default 2048). The model name is
+deliberately configuration-only. Normal tests mock the provider and make no external calls. Run the
+optional live structured-output smoke test with credentials configured:
+
+    RUN_LIVE_GEMINI_TEST=1 python -m pytest -q -m live_gemini backend/tests/test_live_gemini.py
+

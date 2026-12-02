@@ -301,12 +301,15 @@ export type InterviewQuestionRevision = {
 
 export type InterviewQuestion = {
   id: string;
+  assessment_run_id: string;
   criterion_id: string;
   criterion_name: string;
   position: number;
   question_type: string;
   original_text: string;
+  purpose: string;
   rationale: string;
+  expected_evidence_type: string;
   source_gap_state: EvidenceState;
   supporting_evidence_ids: string[];
   current_revision_number: number;
@@ -334,9 +337,28 @@ export type InterviewDetail = InterviewSummary & {
     evaluation_id: string | null;
     engine_version: string;
     input_checksum: string;
+    output_checksum: string | null;
+    requested_provider: string;
+    provider_name: string;
+    model_name: string | null;
+    prompt_template_version: string;
+    output_schema_version: string;
+    generation_status: string;
+    validation_status: string;
+    latency_ms: number | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    fallback_reason: string | null;
     created_at: string;
   }>;
   questions: InterviewQuestion[];
+};
+
+export type QuestionProviderAvailability = {
+  deterministic: boolean;
+  gemini_enabled: boolean;
+  gemini_configured: boolean;
+  gemini_model: string | null;
 };
 
 const API_URL = import.meta.env.VITE_API_URL ?? "";

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -82,12 +83,15 @@ class QuestionRevisionResponse(BaseModel):
 
 class InterviewQuestionResponse(BaseModel):
     id: str
+    assessment_run_id: str
     criterion_id: str
     criterion_name: str
     position: int
     question_type: str
     original_text: str
+    purpose: str
     rationale: str
+    expected_evidence_type: str
     source_gap_state: EvidenceState
     supporting_evidence_ids: list[str]
     current_revision_number: int
@@ -114,7 +118,33 @@ class AssessmentRunResponse(BaseModel):
     evaluation_id: str | None
     engine_version: str
     input_checksum: str
+    output_checksum: str | None
+    requested_provider: str
+    provider_name: str
+    model_name: str | None
+    prompt_template_version: str
+    output_schema_version: str
+    generation_status: str
+    validation_status: str
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    fallback_reason: str | None
     created_at: datetime
+
+
+class QuestionGenerationRequest(BaseModel):
+    provider: Literal["deterministic", "gemini"] = "deterministic"
+    question_count: int | None = Field(default=None, ge=1, le=25)
+    focus: str | None = Field(default=None, max_length=500)
+    fallback_to_deterministic: bool = False
+
+
+class QuestionProviderAvailability(BaseModel):
+    deterministic: bool = True
+    gemini_enabled: bool
+    gemini_configured: bool
+    gemini_model: str | None
 
 
 class InterviewSummaryResponse(BaseModel):

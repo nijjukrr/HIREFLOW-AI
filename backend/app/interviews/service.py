@@ -7,11 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.routes.candidates import tenant_candidate_or_404
+from backend.app.core.config import get_settings
 from backend.app.db.models import (
     AssessmentReview,
     CandidateEvaluation,
     CriterionAssessment,
-    CriterionCategory,
     EvaluationCriterion,
     EvidenceSpan,
     EvidenceState,
@@ -30,6 +30,16 @@ from backend.app.db.models import (
 )
 from backend.app.evaluations.criteria import latest_configuration, tenant_job_or_404
 from backend.app.evaluations.retrieval import contains_term
+from backend.app.interviews.providers import (
+    OUTPUT_SCHEMA_VERSION,
+    PROMPT_TEMPLATE_VERSION,
+    DeterministicQuestionProvider,
+    GeminiQuestionProvider,
+    PlannedCriterion,
+    QuestionGenerationProvider,
+    QuestionPlan,
+    QuestionProviderError,
+)
 from backend.app.schemas.interviews import (
     AssessmentRunResponse,
     ConsentResponse,
@@ -40,7 +50,7 @@ from backend.app.schemas.interviews import (
     QuestionRevisionResponse,
 )
 
-PREPARATION_ENGINE_VERSION = "interview-preparation-v1"
+PREPARATION_ENGINE_VERSION = "interview-preparation-v2"
 
 
 def tenant_session_or_404(db: Session, session_id: str, organization_id: str) -> InterviewSession:
@@ -102,12 +112,15 @@ def question_response(question: InterviewQuestion) -> InterviewQuestionResponse:
     revisions = [QuestionRevisionResponse.model_validate(item) for item in question.revisions]
     return InterviewQuestionResponse(
         id=question.id,
+        assessment_run_id=question.assessment_run_id,
         criterion_id=question.criterion_id,
         criterion_name=question.criterion.name,
         position=question.position,
         question_type=question.question_type,
         original_text=question.original_text,
+        purpose=question.purpose,
         rationale=question.rationale,
+        expected_evidence_type=question.expected_evidence_type,
         source_gap_state=question.source_gap_state,
         supporting_evidence_ids=list(question.supporting_evidence_ids),
         current_revision_number=question.current_revision_number,
@@ -168,6 +181,18 @@ def detail_response(session: InterviewSession) -> InterviewDetailResponse:
                 evaluation_id=item.evaluation_id,
                 engine_version=item.engine_version,
                 input_checksum=item.input_checksum,
+                output_checksum=item.output_checksum,
+                requested_provider=item.requested_provider,
+                provider_name=item.provider_name,
+                model_name=item.model_name,
+                prompt_template_version=item.prompt_template_version,
+                output_schema_version=item.output_schema_version,
+                generation_status=item.generation_status,
+                validation_status=item.validation_status,
+                latency_ms=item.latency_ms,
+                input_tokens=item.input_tokens,
+                output_tokens=item.output_tokens,
+                fallback_reason=item.fallback_reason,
                 created_at=item.created_at,
             )
             for item in session.assessment_runs
@@ -283,51 +308,16 @@ def _criterion_sources(
     return state, [span.id for span in matched[:5]], matched[0].snippet if matched else None
 
 
-def _question_type(criterion: EvaluationCriterion, state: EvidenceState) -> str:
-    if state in {EvidenceState.not_evidenced, EvidenceState.partially_demonstrated}:
-        return "clarification"
-    if state == EvidenceState.requires_human_verification:
-        return "evidence_verification"
-    if criterion.category == CriterionCategory.experience:
-        return "experience_based"
-    if criterion.category == CriterionCategory.project:
-        return "project_based"
-    return "technical"
-
-
-def _question_text(
-    criterion: EvaluationCriterion, state: EvidenceState, snippet: str | None
-) -> tuple[str, str]:
-    if state == EvidenceState.not_evidenced:
-        return (
-            f"Please describe any experience you have with {criterion.name}, if applicable. "
-            "This requirement was not evidenced in the submitted resume.",
-            (
-                "Clarifies a job requirement without treating missing resume evidence as proof "
-                "of absence."
-            ),
-        )
-    if state == EvidenceState.requires_human_verification:
-        return (
-            f"The available evidence for {criterion.name} is uncertain. Please clarify your "
-            "personal contribution and provide a specific example.",
-            "Routes uncertain or conflicting evidence to human verification.",
-        )
-    safe_snippet = " ".join((snippet or "").split())[:180]
-    if safe_snippet:
-        return (
-            f"Your resume includes evidence related to {criterion.name}: “{safe_snippet}”. "
-            "Please explain what you personally did, the decisions you made, and the outcome.",
-            "Deepens an explicit resume claim while preserving its source evidence.",
-        )
-    return (
-        f"Please walk us through a specific example that demonstrates {criterion.name}.",
-        "Requests job-relevant evidence for the configured criterion.",
-    )
-
-
 def generate_questions(
-    db: Session, *, session: InterviewSession, actor_id: str
+    db: Session,
+    *,
+    session: InterviewSession,
+    actor_id: str,
+    provider_name: str = "deterministic",
+    question_count: int | None = None,
+    focus: str | None = None,
+    fallback_to_deterministic: bool = False,
+    provider: QuestionGenerationProvider | None = None,
 ) -> InterviewAssessmentRun:
     evaluation = db.scalar(
         select(CandidateEvaluation).where(
@@ -344,11 +334,37 @@ def generate_questions(
             db, session=session, criterion=criterion, evaluation=evaluation
         )
         prepared.append((criterion, state, evidence_ids, snippet))
+    resolved_count = question_count or len(prepared)
+    if resolved_count > len(prepared):
+        raise HTTPException(status_code=422, detail="Question count exceeds available criteria")
+    criteria_by_id = {criterion.id: criterion for criterion, *_ in prepared}
+    planned: list[PlannedCriterion] = []
+    for criterion, state, evidence_ids, snippet in prepared:
+        evidence = {evidence_id: snippet or "" for evidence_id in evidence_ids}
+        planned.append(
+            PlannedCriterion(
+                criterion_id=criterion.id,
+                name=criterion.name,
+                description=criterion.description,
+                category=criterion.category.value,
+                source_gap_state=state,
+                evidence=evidence,
+            )
+        )
+    plan = QuestionPlan(
+        stage=session.stage,
+        focus=focus.strip() if focus else None,
+        question_count=resolved_count,
+        criteria=planned,
+    )
     checksum_payload = {
         "session_id": session.id,
         "configuration_id": session.configuration_id,
         "resume_version_id": session.resume_version_id,
         "evaluation_id": evaluation.id if evaluation else None,
+        "requested_provider": provider_name,
+        "question_count": resolved_count,
+        "focus": plan.focus,
         "criteria": [
             {
                 "id": criterion.id,
@@ -374,6 +390,55 @@ def generate_questions(
     )
     if existing is not None:
         return existing
+    settings = get_settings()
+    if provider is None:
+        if provider_name == "deterministic":
+            provider = DeterministicQuestionProvider()
+        elif provider_name == "gemini":
+            if not settings.gemini_enabled:
+                raise HTTPException(
+                    status_code=409, detail="Gemini question generation is disabled"
+                )
+            try:
+                provider = GeminiQuestionProvider(
+                    api_key=settings.gemini_api_key,
+                    model_name=settings.gemini_model,
+                    timeout_seconds=settings.gemini_timeout_seconds,
+                    max_output_tokens=settings.gemini_max_output_tokens,
+                )
+            except QuestionProviderError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+        else:
+            raise HTTPException(status_code=422, detail="Unsupported question provider")
+    fallback_reason = None
+    try:
+        result = provider.generate(plan)
+    except QuestionProviderError as exc:
+        if not fallback_to_deterministic or provider_name != "gemini":
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        fallback_reason = str(exc)
+        result = DeterministicQuestionProvider().generate(plan)
+    output = result.output
+    if len(output.questions) != resolved_count:
+        raise HTTPException(
+            status_code=422, detail="Provider returned an unexpected question count"
+        )
+    seen_criteria: set[str] = set()
+    for question in output.questions:
+        criterion = criteria_by_id.get(question.criterion_id)
+        if criterion is None or question.criterion_id in seen_criteria:
+            raise HTTPException(status_code=422, detail="Provider returned an invalid criterion ID")
+        seen_criteria.add(question.criterion_id)
+        allowed = set(next(item.evidence for item in planned if item.criterion_id == criterion.id))
+        if not set(question.supporting_evidence_ids).issubset(allowed):
+            raise HTTPException(status_code=422, detail="Provider returned an invalid evidence ID")
+        expected_state = next(
+            item.source_gap_state for item in planned if item.criterion_id == criterion.id
+        )
+        if question.source_gap_state != expected_state:
+            raise HTTPException(status_code=422, detail="Provider altered the evidence state")
+    output_json = output.model_dump_json()
+    output_checksum = hashlib.sha256(output_json.encode()).hexdigest()
     run = InterviewAssessmentRun(
         organization_id=session.organization_id,
         session_id=session.id,
@@ -382,31 +447,45 @@ def generate_questions(
         evaluation_id=evaluation.id if evaluation else None,
         engine_version=PREPARATION_ENGINE_VERSION,
         input_checksum=checksum,
+        requested_provider=provider_name,
+        provider_name=result.provider_name,
+        model_name=result.model_name,
+        prompt_template_version=PROMPT_TEMPLATE_VERSION,
+        output_schema_version=OUTPUT_SCHEMA_VERSION,
+        output_checksum=output_checksum,
+        generation_status="completed",
+        validation_status="valid",
+        latency_ms=result.latency_ms,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        fallback_reason=fallback_reason,
         created_by=actor_id,
     )
     db.add(run)
     db.flush()
-    for position, (criterion, state, evidence_ids, snippet) in enumerate(prepared, 1):
-        text, rationale = _question_text(criterion, state, snippet)
+    for position, generated in enumerate(output.questions, 1):
+        criterion = criteria_by_id[generated.criterion_id]
         question = InterviewQuestion(
             organization_id=session.organization_id,
             session_id=session.id,
             assessment_run_id=run.id,
             criterion_id=criterion.id,
             position=position,
-            question_type=_question_type(criterion, state),
-            original_text=text,
-            rationale=rationale,
-            source_gap_state=state,
-            supporting_evidence_ids=evidence_ids,
+            question_type=generated.question_type,
+            original_text=generated.question_text,
+            purpose=generated.purpose,
+            rationale=generated.generation_rationale,
+            expected_evidence_type=generated.expected_evidence_type,
+            source_gap_state=generated.source_gap_state,
+            supporting_evidence_ids=generated.supporting_evidence_ids,
         )
         question.revisions.append(
             InterviewQuestionRevision(
                 organization_id=session.organization_id,
                 revision_number=1,
-                question_text=text,
+                question_text=generated.question_text,
                 status=InterviewQuestionStatus.proposed,
-                change_note="Deterministic question generation",
+                change_note=f"{result.provider_name.title()} question generation",
                 edited_by=actor_id,
             )
         )

@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     embedding_provider: Literal["bge", "minilm", "hash"] = "bge"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_device: str = "cpu"
+    gemini_enabled: bool = False
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    gemini_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
     @field_validator("embedding_model", "embedding_device", "ocr_language")
@@ -37,6 +42,12 @@ class Settings(BaseSettings):
         if not value:
             raise ValueError("Embedding model and device settings cannot be empty")
         return value
+
+    @model_validator(mode="after")
+    def validate_gemini_configuration(self) -> "Settings":
+        if self.gemini_enabled and not self.gemini_model.strip():
+            raise ValueError("GEMINI_MODEL is required when Gemini is enabled")
+        return self
 
     @model_validator(mode="after")
     def reject_default_production_secret(self) -> "Settings":
