@@ -46,6 +46,11 @@ from backend.app.interviews.service import (
     tenant_session_or_404,
     valid_interviewer,
 )
+from backend.app.interviews.summaries import (
+    build_summary_wrapper_response,
+    generate_interview_summary,
+    revise_interview_summary,
+)
 from backend.app.interviews.transcription import (
     REDACTED_PLACEHOLDER,
     active_consent_for_session,
@@ -70,7 +75,10 @@ from backend.app.schemas.interviews import (
     InterviewerAssignment,
     InterviewerResponse,
     InterviewQuestionResponse,
+    InterviewSummaryGenerateRequest,
     InterviewSummaryResponse,
+    InterviewSummaryRevisionCreate,
+    InterviewSummaryWrapperResponse,
     InterviewTranscriptResponse,
     InterviewUpdate,
     QuestionGenerationRequest,
@@ -735,3 +743,55 @@ def create_answer_finding_review(
         comment=payload.comment,
     )
     return AnswerFindingReviewResponse.model_validate(rev)
+
+
+@router.post(
+    "/{session_id}/summary/generate",
+    response_model=InterviewSummaryWrapperResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_session_summary(
+    session_id: str,
+    principal: InterviewEditor,
+    db: DbSession,
+    payload: InterviewSummaryGenerateRequest | None = None,
+) -> InterviewSummaryWrapperResponse:
+    payload = payload or InterviewSummaryGenerateRequest()
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    generate_interview_summary(
+        db,
+        session=session,
+        actor_id=principal.user.id,
+        requested_provider=payload.provider,
+        fallback_to_deterministic=payload.fallback_to_deterministic,
+    )
+    db.refresh(session)
+    return build_summary_wrapper_response(db, session)
+
+
+@router.get("/{session_id}/summary", response_model=InterviewSummaryWrapperResponse)
+def get_session_summary(
+    session_id: str, principal: CurrentPrincipal, db: DbSession
+) -> InterviewSummaryWrapperResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    return build_summary_wrapper_response(db, session)
+
+
+@router.patch("/{session_id}/summary", response_model=InterviewSummaryWrapperResponse)
+def patch_session_summary(
+    session_id: str,
+    payload: InterviewSummaryRevisionCreate,
+    principal: InterviewEditor,
+    db: DbSession,
+) -> InterviewSummaryWrapperResponse:
+    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    revise_interview_summary(
+        db,
+        session=session,
+        actor_id=principal.user.id,
+        summary_text=payload.summary_text,
+        status=payload.status,
+        change_note=payload.change_note,
+    )
+    db.refresh(session)
+    return build_summary_wrapper_response(db, session)

@@ -23,6 +23,7 @@ import {
 } from "../lib/api";
 import { EvidenceStateBadge } from "../components/EvidenceStateBadge";
 import { InterviewAnswerEvidenceSection } from "../components/InterviewAnswerEvidenceSection";
+import { InterviewSummarySection } from "../components/InterviewSummarySection";
 import { InterviewTranscriptSection } from "../components/InterviewTranscriptSection";
 
 export function InterviewDetailPage() {
@@ -625,6 +626,11 @@ export function InterviewDetailPage() {
         questions={session.questions}
       />
       <InterviewAnswerEvidenceSection
+        sessionId={session.id}
+        hasActiveConsent={session.active_consent}
+        geminiAvailable={Boolean(providers.data?.gemini_enabled && providers.data?.gemini_configured)}
+      />
+      <InterviewSummarySection
         sessionId={session.id}
         hasActiveConsent={session.active_consent}
         geminiAvailable={Boolean(providers.data?.gemini_enabled && providers.data?.gemini_configured)}

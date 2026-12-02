@@ -360,3 +360,61 @@ class InterviewAnswerEvidenceResponse(BaseModel):
     disclaimer: str
     run: AnswerEvidenceRunResponse | None
     findings: list[AnswerFindingResponse]
+
+
+class InterviewSummaryGenerateRequest(BaseModel):
+    provider: Literal["deterministic", "gemini"] = "deterministic"
+    fallback_to_deterministic: bool = True
+
+
+class InterviewSummaryRevisionCreate(BaseModel):
+    summary_text: str | None = Field(default=None, min_length=5, max_length=10_000)
+    status: Literal["proposed", "approved"] | None = None
+    change_note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def require_change(self) -> "InterviewSummaryRevisionCreate":
+        if self.summary_text is None and self.status is None:
+            raise ValueError("Provide updated summary_text or status")
+        return self
+
+
+class InterviewSummaryRevisionResponse(BaseModel):
+    id: str
+    revision_number: int
+    summary_text: str
+    structured_payload: dict
+    status: str
+    change_note: str | None
+    edited_by: str
+    created_at: datetime
+
+
+class InterviewSummaryDetailResponse(BaseModel):
+    id: str
+    answer_evidence_run_id: str
+    engine_version: str
+    input_checksum: str
+    output_checksum: str
+    requested_provider: str
+    provider_name: str
+    model_name: str | None
+    prompt_template_version: str
+    output_schema_version: str
+    validation_status: str
+    latency_ms: int | None
+    fallback_reason: str | None
+    is_stale: bool
+    current_revision_number: int
+    current_revision: InterviewSummaryRevisionResponse
+    revisions: list[InterviewSummaryRevisionResponse]
+    redacted_at: datetime | None
+    redaction_reason: str | None
+    created_at: datetime
+
+
+class InterviewSummaryWrapperResponse(BaseModel):
+    session_id: str
+    has_active_consent: bool
+    disclaimer: str
+    summary: InterviewSummaryDetailResponse | None

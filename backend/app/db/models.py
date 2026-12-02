@@ -98,6 +98,12 @@ class AnswerReviewDecision(enum.StrEnum):
     corrected = "corrected"
 
 
+class InterviewSummaryStatus(enum.StrEnum):
+    proposed = "proposed"
+    approved = "approved"
+    redacted = "redacted"
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
@@ -530,6 +536,9 @@ class InterviewSession(Base):
     answer_findings: Mapped[list["InterviewAnswerFinding"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    summaries: Mapped[list["InterviewSummary"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class InterviewSessionInterviewer(Base):
@@ -937,3 +946,65 @@ class InterviewAnswerFindingReview(Base):
     comment: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     finding: Mapped[InterviewAnswerFinding] = relationship(back_populates="reviews")
+
+
+class InterviewSummary(Base):
+    __tablename__ = "interview_summaries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    answer_evidence_run_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_answer_evidence_runs.id", ondelete="RESTRICT"), index=True
+    )
+    engine_version: Mapped[str] = mapped_column(String(80), default="interview-summary-v1")
+    input_checksum: Mapped[str] = mapped_column(String(64))
+    output_checksum: Mapped[str] = mapped_column(String(64))
+    requested_provider: Mapped[str] = mapped_column(String(40), default="deterministic")
+    provider_name: Mapped[str] = mapped_column(String(40), default="deterministic")
+    model_name: Mapped[str | None] = mapped_column(String(160))
+    prompt_template_version: Mapped[str] = mapped_column(String(40), default="interview-summary-v1")
+    output_schema_version: Mapped[str] = mapped_column(String(40), default="interview-summary-v1")
+    validation_status: Mapped[str] = mapped_column(String(40), default="valid")
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    fallback_reason: Mapped[str | None] = mapped_column(String(500))
+    current_revision_number: Mapped[int] = mapped_column(Integer, default=1)
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    redaction_reason: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="summaries")
+    revisions: Mapped[list["InterviewSummaryRevision"]] = relationship(
+        back_populates="summary",
+        cascade="all, delete-orphan",
+        order_by="InterviewSummaryRevision.revision_number",
+    )
+
+
+class InterviewSummaryRevision(Base):
+    __tablename__ = "interview_summary_revisions"
+    __table_args__ = (UniqueConstraint("summary_id", "revision_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    summary_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_summaries.id", ondelete="CASCADE"), index=True
+    )
+    revision_number: Mapped[int] = mapped_column(Integer)
+    summary_text: Mapped[str] = mapped_column(Text)
+    structured_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[InterviewSummaryStatus] = mapped_column(
+        Enum(InterviewSummaryStatus, name="interview_summary_status"),
+        default=InterviewSummaryStatus.proposed,
+        index=True,
+    )
+    change_note: Mapped[str | None] = mapped_column(String(500))
+    edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    summary: Mapped[InterviewSummary] = relationship(back_populates="revisions")

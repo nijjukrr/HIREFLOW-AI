@@ -17,6 +17,8 @@ from backend.app.db.models import (
     InterviewAudioStatus,
     InterviewConsent,
     InterviewSession,
+    InterviewSummaryRevision,
+    InterviewSummaryStatus,
     InterviewTranscriptRevision,
     InterviewTranscriptSegment,
     InterviewTranscriptStatus,
@@ -227,6 +229,29 @@ def purge_session_audio_and_redact_transcripts(
         finding.missing_terms = []
         if finding.redacted_at is None:
             finding.redacted_at = now
+
+    for summary in session.summaries:
+        if summary.redacted_at is None:
+            summary.redacted_at = now
+            summary.redaction_reason = reason[:500]
+        for rev in summary.revisions:
+            rev.summary_text = REDACTED_PLACEHOLDER
+            rev.structured_payload = {}
+            rev.status = InterviewSummaryStatus.redacted
+        next_rev = summary.current_revision_number + 1
+        summary.current_revision_number = next_rev
+        db.add(
+            InterviewSummaryRevision(
+                organization_id=session.organization_id,
+                summary_id=summary.id,
+                revision_number=next_rev,
+                summary_text=REDACTED_PLACEHOLDER,
+                structured_payload={},
+                status=InterviewSummaryStatus.redacted,
+                change_note=f"Consent revoked: {reason[:400]}",
+                edited_by=actor_id,
+            )
+        )
 
 
 def enqueue_audio_transcription(asset_id: str, *, bind=None) -> None:

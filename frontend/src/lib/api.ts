@@ -490,6 +490,85 @@ export type InterviewAnswerEvidence = {
   findings: AnswerFinding[];
 };
 
+export type InterviewSummaryStructuredPayload = {
+  overview?: {
+    total_questions: number;
+    direct_evidence: number;
+    related_evidence: number;
+    requires_human_verification: number;
+    not_evidenced: number;
+  };
+  question_summaries?: Array<{
+    finding_id: string;
+    question_id: string | null;
+    question_text: string;
+    criterion_id: string;
+    criterion_name: string;
+    effective_state: AnswerFindingState;
+    original_state: AnswerFindingState;
+    summary: string;
+    matched_terms: string[];
+    matched_related_terms: string[];
+    missing_terms: string[];
+    segments: AnswerEvidenceSegmentRef[];
+    review_ids: string[];
+  }>;
+  criterion_coverage?: Array<{
+    criterion_id: string;
+    criterion_name: string;
+    states: AnswerFindingState[];
+    segment_count: number;
+  }>;
+  unresolved_and_followups?: Array<{
+    finding_id: string;
+    question_id: string | null;
+    criterion_name: string;
+    effective_state: AnswerFindingState;
+    follow_up_prompt: string;
+  }>;
+};
+
+export type InterviewSummaryRevision = {
+  id: string;
+  revision_number: number;
+  summary_text: string;
+  structured_payload: InterviewSummaryStructuredPayload;
+  status: "proposed" | "approved" | "redacted";
+  change_note: string | null;
+  edited_by: string | null;
+  created_at: string;
+};
+
+export type InterviewSummaryDetail = {
+  id: string;
+  answer_evidence_run_id: string;
+  engine_version: string;
+  input_checksum: string;
+  output_checksum: string;
+  requested_provider: string;
+  provider_name: string;
+  model_name: string;
+  prompt_template_version: string;
+  output_schema_version: string;
+  validation_status: string;
+  latency_ms: number | null;
+  fallback_reason: string | null;
+  is_stale: boolean;
+  current_revision_number: number;
+  current_revision: InterviewSummaryRevision;
+  revisions: InterviewSummaryRevision[];
+  redacted_at: string | null;
+  redaction_reason: string | null;
+  created_at: string;
+};
+
+export type InterviewSummaryWrapper = {
+  session_id: string;
+  has_active_consent: boolean;
+  disclaimer: string;
+  summary: InterviewSummaryDetail | null;
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {
