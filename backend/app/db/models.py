@@ -57,6 +57,20 @@ class EvidenceState(enum.StrEnum):
     requires_human_verification = "requires_human_verification"
 
 
+class InterviewStatus(enum.StrEnum):
+    draft = "draft"
+    prepared = "prepared"
+    ready = "ready"
+    completed = "completed"
+    cancelled = "cancelled"
+
+
+class InterviewQuestionStatus(enum.StrEnum):
+    proposed = "proposed"
+    approved = "approved"
+    retired = "retired"
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
@@ -426,3 +440,187 @@ class AssessmentReview(Base):
     comment: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     assessment: Mapped[CriterionAssessment] = relationship(back_populates="reviews")
+
+
+class InterviewSession(Base):
+    __tablename__ = "interview_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    configuration_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_configurations.id", ondelete="RESTRICT"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="RESTRICT"), index=True
+    )
+    stage: Mapped[str] = mapped_column(String(80))
+    status: Mapped[InterviewStatus] = mapped_column(
+        Enum(InterviewStatus, name="interview_status"),
+        default=InterviewStatus.draft,
+        index=True,
+    )
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    timezone: Mapped[str] = mapped_column(String(80), default="UTC")
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    candidate: Mapped[Candidate] = relationship()
+    job: Mapped[Job] = relationship()
+    configuration: Mapped[EvaluationConfiguration] = relationship()
+    resume_version: Mapped[ResumeVersion] = relationship()
+    interviewers: Mapped[list["InterviewSessionInterviewer"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    consents: Mapped[list["InterviewConsent"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    assessment_runs: Mapped[list["InterviewAssessmentRun"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    questions: Mapped[list["InterviewQuestion"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class InterviewSessionInterviewer(Base):
+    __tablename__ = "interview_session_interviewers"
+    __table_args__ = (UniqueConstraint("session_id", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    assignment_role: Mapped[str] = mapped_column(String(32), default="interviewer")
+    assigned_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="interviewers")
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+class InterviewConsent(Base):
+    __tablename__ = "interview_consents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    consent_type: Mapped[str] = mapped_column(String(80), default="interview_processing")
+    notice_version: Mapped[str] = mapped_column(String(40))
+    confirmation_method: Mapped[str] = mapped_column(String(80))
+    recorded_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    revocation_reason: Mapped[str | None] = mapped_column(Text)
+    session: Mapped[InterviewSession] = relationship(back_populates="consents")
+
+
+class InterviewAssessmentRun(Base):
+    __tablename__ = "interview_assessment_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "input_checksum", "engine_version", name="uq_interview_run_input"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    configuration_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_configurations.id", ondelete="RESTRICT"), index=True
+    )
+    resume_version_id: Mapped[str] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="RESTRICT"), index=True
+    )
+    evaluation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("candidate_evaluations.id", ondelete="SET NULL"), index=True
+    )
+    engine_version: Mapped[str] = mapped_column(String(80))
+    input_checksum: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="assessment_runs")
+    questions: Mapped[list["InterviewQuestion"]] = relationship(back_populates="assessment_run")
+
+
+class InterviewQuestion(Base):
+    __tablename__ = "interview_questions"
+    __table_args__ = (UniqueConstraint("assessment_run_id", "criterion_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    assessment_run_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_assessment_runs.id", ondelete="CASCADE"), index=True
+    )
+    criterion_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_criteria.id", ondelete="RESTRICT"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    question_type: Mapped[str] = mapped_column(String(40))
+    original_text: Mapped[str] = mapped_column(Text)
+    rationale: Mapped[str] = mapped_column(Text)
+    source_gap_state: Mapped[EvidenceState] = mapped_column(
+        Enum(EvidenceState, name="interview_source_gap_state")
+    )
+    supporting_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    current_revision_number: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    session: Mapped[InterviewSession] = relationship(back_populates="questions")
+    assessment_run: Mapped[InterviewAssessmentRun] = relationship(back_populates="questions")
+    criterion: Mapped[EvaluationCriterion] = relationship()
+    revisions: Mapped[list["InterviewQuestionRevision"]] = relationship(
+        back_populates="question",
+        cascade="all, delete-orphan",
+        order_by="InterviewQuestionRevision.revision_number",
+    )
+
+
+class InterviewQuestionRevision(Base):
+    __tablename__ = "interview_question_revisions"
+    __table_args__ = (UniqueConstraint("question_id", "revision_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_questions.id", ondelete="CASCADE"), index=True
+    )
+    revision_number: Mapped[int] = mapped_column(Integer)
+    question_text: Mapped[str] = mapped_column(Text)
+    status: Mapped[InterviewQuestionStatus] = mapped_column(
+        Enum(InterviewQuestionStatus, name="interview_question_status"),
+        default=InterviewQuestionStatus.proposed,
+        index=True,
+    )
+    change_note: Mapped[str | None] = mapped_column(String(500))
+    edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    question: Mapped[InterviewQuestion] = relationship(back_populates="revisions")

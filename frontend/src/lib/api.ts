@@ -263,6 +263,82 @@ export type SkillGapReport = {
   created_at: string;
 };
 
+export type InterviewStatus = "draft" | "prepared" | "ready" | "completed" | "cancelled";
+export type InterviewQuestionStatus = "proposed" | "approved" | "retired";
+
+export type InterviewSummary = {
+  id: string;
+  candidate_id: string;
+  candidate_name: string;
+  job_id: string;
+  job_title: string;
+  configuration_id: string;
+  configuration_version: number;
+  resume_version_id: string;
+  resume_version_number: number;
+  stage: string;
+  status: InterviewStatus;
+  scheduled_at: string | null;
+  timezone: string;
+  duration_minutes: number | null;
+  notes: string | null;
+  active_consent: boolean;
+  question_count: number;
+  approved_question_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InterviewQuestionRevision = {
+  id: string;
+  revision_number: number;
+  question_text: string;
+  status: InterviewQuestionStatus;
+  change_note: string | null;
+  edited_by: string;
+  created_at: string;
+};
+
+export type InterviewQuestion = {
+  id: string;
+  criterion_id: string;
+  criterion_name: string;
+  position: number;
+  question_type: string;
+  original_text: string;
+  rationale: string;
+  source_gap_state: EvidenceState;
+  supporting_evidence_ids: string[];
+  current_revision_number: number;
+  current_revision: InterviewQuestionRevision;
+  revisions: InterviewQuestionRevision[];
+};
+
+export type InterviewDetail = InterviewSummary & {
+  interviewers: Array<{ id: string; user_id: string; full_name: string; assignment_role: string; created_at: string }>;
+  consents: Array<{
+    id: string;
+    consent_type: string;
+    notice_version: string;
+    confirmation_method: string;
+    recorded_by: string;
+    consented_at: string;
+    revoked_at: string | null;
+    revoked_by: string | null;
+    revocation_reason: string | null;
+  }>;
+  assessment_runs: Array<{
+    id: string;
+    configuration_id: string;
+    resume_version_id: string;
+    evaluation_id: string | null;
+    engine_version: string;
+    input_checksum: string;
+    created_at: string;
+  }>;
+  questions: InterviewQuestion[];
+};
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {

@@ -24,10 +24,10 @@ const activeItems = [
   { to: "/candidates", label: "Candidates", icon: UsersRound },
   { to: "/evaluations", label: "Evidence evaluation", icon: FileUser },
   { to: "/skill-gaps", label: "Skill Gap Intelligence", icon: ChartNoAxesCombined },
+  { to: "/interviews", label: "Interviews", icon: AudioLines },
 ];
 
 const plannedItems = [
-  { label: "Interviews", icon: AudioLines },
   { label: "Scheduling", icon: CalendarDays },
   { label: "Evaluation lab", icon: FlaskConical },
   { label: "AI execution", icon: ChartNoAxesCombined },

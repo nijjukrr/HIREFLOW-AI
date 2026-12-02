@@ -1,0 +1,147 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from backend.app.db.models import EvidenceState, InterviewQuestionStatus, InterviewStatus
+
+
+class InterviewCreate(BaseModel):
+    candidate_id: str = Field(min_length=1)
+    job_id: str = Field(min_length=1)
+    stage: str = Field(min_length=2, max_length=80)
+    scheduled_at: datetime | None = None
+    timezone: str = Field(default="UTC", min_length=1, max_length=80)
+    duration_minutes: int | None = Field(default=None, ge=5, le=480)
+    notes: str | None = Field(default=None, max_length=10_000)
+    interviewer_ids: list[str] = Field(default_factory=list, max_length=25)
+
+    @model_validator(mode="after")
+    def unique_interviewers(self) -> "InterviewCreate":
+        if len(self.interviewer_ids) != len(set(self.interviewer_ids)):
+            raise ValueError("Interviewer IDs must be unique")
+        return self
+
+
+class InterviewUpdate(BaseModel):
+    stage: str | None = Field(default=None, min_length=2, max_length=80)
+    scheduled_at: datetime | None = None
+    timezone: str | None = Field(default=None, min_length=1, max_length=80)
+    duration_minutes: int | None = Field(default=None, ge=5, le=480)
+    notes: str | None = Field(default=None, max_length=10_000)
+    status: InterviewStatus | None = None
+
+
+class InterviewerAssignment(BaseModel):
+    user_id: str = Field(min_length=1)
+    assignment_role: str = Field(default="interviewer", pattern="^(lead|interviewer|observer)$")
+
+
+class InterviewerResponse(BaseModel):
+    id: str
+    user_id: str
+    full_name: str
+    assignment_role: str
+    created_at: datetime
+
+
+class ConsentCreate(BaseModel):
+    consent_type: str = Field(default="interview_processing", min_length=2, max_length=80)
+    notice_version: str = Field(min_length=1, max_length=40)
+    confirmation_method: str = Field(min_length=2, max_length=80)
+
+
+class ConsentRevoke(BaseModel):
+    reason: str = Field(min_length=2, max_length=2_000)
+
+
+class ConsentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    consent_type: str
+    notice_version: str
+    confirmation_method: str
+    recorded_by: str
+    consented_at: datetime
+    revoked_at: datetime | None
+    revoked_by: str | None
+    revocation_reason: str | None
+
+
+class QuestionRevisionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    revision_number: int
+    question_text: str
+    status: InterviewQuestionStatus
+    change_note: str | None
+    edited_by: str
+    created_at: datetime
+
+
+class InterviewQuestionResponse(BaseModel):
+    id: str
+    criterion_id: str
+    criterion_name: str
+    position: int
+    question_type: str
+    original_text: str
+    rationale: str
+    source_gap_state: EvidenceState
+    supporting_evidence_ids: list[str]
+    current_revision_number: int
+    current_revision: QuestionRevisionResponse
+    revisions: list[QuestionRevisionResponse]
+
+
+class QuestionRevisionCreate(BaseModel):
+    question_text: str | None = Field(default=None, min_length=10, max_length=2_000)
+    status: InterviewQuestionStatus | None = None
+    change_note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def has_change(self) -> "QuestionRevisionCreate":
+        if self.question_text is None and self.status is None:
+            raise ValueError("Question text or status is required")
+        return self
+
+
+class AssessmentRunResponse(BaseModel):
+    id: str
+    configuration_id: str
+    resume_version_id: str
+    evaluation_id: str | None
+    engine_version: str
+    input_checksum: str
+    created_at: datetime
+
+
+class InterviewSummaryResponse(BaseModel):
+    id: str
+    candidate_id: str
+    candidate_name: str
+    job_id: str
+    job_title: str
+    configuration_id: str
+    configuration_version: int
+    resume_version_id: str
+    resume_version_number: int
+    stage: str
+    status: InterviewStatus
+    scheduled_at: datetime | None
+    timezone: str
+    duration_minutes: int | None
+    notes: str | None
+    active_consent: bool
+    question_count: int
+    approved_question_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class InterviewDetailResponse(InterviewSummaryResponse):
+    interviewers: list[InterviewerResponse]
+    consents: list[ConsentResponse]
+    assessment_runs: list[AssessmentRunResponse]
+    questions: list[InterviewQuestionResponse]
