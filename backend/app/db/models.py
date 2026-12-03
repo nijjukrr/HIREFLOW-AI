@@ -65,6 +65,32 @@ class InterviewStatus(enum.StrEnum):
     cancelled = "cancelled"
 
 
+class InvitationStatus(enum.StrEnum):
+    pending = "pending"
+    redeemed = "redeemed"
+    accepted = "accepted"
+    declined = "declined"
+    revoked = "revoked"
+    expired = "expired"
+
+
+class ConsentDecision(enum.StrEnum):
+    accepted = "accepted"
+    declined = "declined"
+    revoked = "revoked"
+
+
+class ConsentSource(enum.StrEnum):
+    candidate_self_service = "candidate_self_service"
+    recruiter_attested = "recruiter_attested"
+
+
+class NotificationStatus(enum.StrEnum):
+    queued = "queued"
+    sent = "sent"
+    failed = "failed"
+
+
 class InterviewQuestionStatus(enum.StrEnum):
     proposed = "proposed"
     approved = "approved"
@@ -493,6 +519,10 @@ class InterviewSession(Base):
         ForeignKey("resume_versions.id", ondelete="RESTRICT"), index=True
     )
     stage: Mapped[str] = mapped_column(String(80))
+    interview_type: Mapped[str] = mapped_column(String(40), default="technical")
+    difficulty: Mapped[str] = mapped_column(String(20), default="standard")
+    competency_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    max_follow_up_questions: Mapped[int] = mapped_column(Integer, default=3)
     status: Mapped[InterviewStatus] = mapped_column(
         Enum(InterviewStatus, name="interview_status"),
         default=InterviewStatus.draft,
@@ -539,6 +569,9 @@ class InterviewSession(Base):
     summaries: Mapped[list["InterviewSummary"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    invitations: Mapped[list["InterviewInvitation"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class InterviewSessionInterviewer(Base):
@@ -573,12 +606,140 @@ class InterviewConsent(Base):
     consent_type: Mapped[str] = mapped_column(String(80), default="interview_processing")
     notice_version: Mapped[str] = mapped_column(String(40))
     confirmation_method: Mapped[str] = mapped_column(String(80))
-    recorded_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    decision: Mapped[ConsentDecision] = mapped_column(
+        Enum(ConsentDecision, name="consent_decision"), default=ConsentDecision.accepted
+    )
+    source: Mapped[ConsentSource] = mapped_column(
+        Enum(ConsentSource, name="consent_source"), default=ConsentSource.recruiter_attested
+    )
+    notice_id: Mapped[str | None] = mapped_column(ForeignKey("consent_notices.id"), index=True)
+    invitation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("interview_invitations.id"), index=True
+    )
+    candidate_attested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     revocation_reason: Mapped[str | None] = mapped_column(Text)
     session: Mapped[InterviewSession] = relationship(back_populates="consents")
+
+
+class ConsentNotice(Base):
+    __tablename__ = "consent_notices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    version: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    purposes: Mapped[list[str]] = mapped_column(JSON)
+    content_checksum: Mapped[str] = mapped_column(String(64), unique=True)
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InterviewInvitation(Base):
+    __tablename__ = "interview_invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    consent_notice_id: Mapped[str] = mapped_column(
+        ForeignKey("consent_notices.id", ondelete="RESTRICT"), index=True
+    )
+    token_digest: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    destination_email_normalized: Mapped[str] = mapped_column(String(320))
+    destination_email_hash: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[InvitationStatus] = mapped_column(
+        Enum(InvitationStatus, name="invitation_status"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    invitation_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    invitation_declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    revocation_reason: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    session: Mapped[InterviewSession] = relationship(back_populates="invitations")
+    candidate: Mapped[Candidate] = relationship()
+    consent_notice: Mapped[ConsentNotice] = relationship()
+    access_sessions: Mapped[list["CandidateAccessSession"]] = relationship(
+        back_populates="invitation", cascade="all, delete-orphan"
+    )
+    notifications: Mapped[list["NotificationOutbox"]] = relationship(
+        back_populates="invitation", cascade="all, delete-orphan"
+    )
+
+
+class CandidateAccessSession(Base):
+    __tablename__ = "candidate_access_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), index=True
+    )
+    session_token_digest: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    csrf_token_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    invitation: Mapped[InterviewInvitation] = relationship(back_populates="access_sessions")
+
+
+class NotificationOutbox(Base):
+    __tablename__ = "notification_outbox"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), index=True
+    )
+    destination_email: Mapped[str] = mapped_column(String(320))
+    template_name: Mapped[str] = mapped_column(String(80))
+    safe_payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    status: Mapped[NotificationStatus] = mapped_column(
+        Enum(NotificationStatus, name="notification_status"), index=True
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    invitation: Mapped[InterviewInvitation] = relationship(back_populates="notifications")
+
+
+class InvitationAuditEvent(Base):
+    __tablename__ = "invitation_audit_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(80), index=True)
+    actor_source: Mapped[str] = mapped_column(String(40))
+    actor_id: Mapped[str | None] = mapped_column(String(36))
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    notice_version: Mapped[str | None] = mapped_column(String(40))
+    notice_checksum: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class InterviewAssessmentRun(Base):
@@ -647,9 +808,7 @@ class InterviewQuestion(Base):
     original_text: Mapped[str] = mapped_column(Text)
     purpose: Mapped[str] = mapped_column(Text, default="Job-relevant interview preparation")
     rationale: Mapped[str] = mapped_column(Text)
-    expected_evidence_type: Mapped[str] = mapped_column(
-        String(80), default="candidate_explanation"
-    )
+    expected_evidence_type: Mapped[str] = mapped_column(String(80), default="candidate_explanation")
     source_gap_state: Mapped[EvidenceState] = mapped_column(
         Enum(EvidenceState, name="interview_source_gap_state")
     )

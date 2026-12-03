@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     secret_key: str = "development-only-secret-key-change-me"
     access_token_expire_minutes: int = 30
+    candidate_session_expire_minutes: int = Field(default=30, ge=5, le=240)
+    candidate_exchange_rate_limit: int = Field(default=10, ge=1, le=1_000)
+    candidate_exchange_rate_window_seconds: int = Field(default=60, ge=1, le=3_600)
+    frontend_base_url: str = "http://localhost:5173"
     database_url: str = "sqlite:///./hireflow.db"
     redis_url: str = "redis://localhost:6379/0"
     private_storage_root: str = "./private-storage"

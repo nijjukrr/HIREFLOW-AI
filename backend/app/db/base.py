@@ -14,6 +14,7 @@ from backend.app.db.models import (  # noqa: F401
     InterviewQuestionRevision,
     InterviewSession,
     InterviewSessionInterviewer,
+    InvitationAuditEvent,
     Job,
     Membership,
     Organization,

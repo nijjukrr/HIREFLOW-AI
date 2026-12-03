@@ -99,11 +99,26 @@ def test_alembic_upgrade_head_commits_schema_and_version(tmp_path, monkeypatch):
                 assert inspect(connection).has_table("interview_answer_findings")
                 assert inspect(connection).has_table("interview_summaries")
                 assert inspect(connection).has_table("interview_summary_revisions")
+                assert inspect(connection).has_table("interview_invitations")
+                assert inspect(connection).has_table("candidate_access_sessions")
+                assert inspect(connection).has_table("consent_notices")
+                assert inspect(connection).has_table("notification_outbox")
+                assert inspect(connection).has_table("invitation_audit_events")
                 assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                    "0009_interview_summaries"
+                    "0011_candidate_invites"
                 )
                 assert inspect(connection).has_table("interview_sessions")
                 assert inspect(connection).has_table("interview_question_revisions")
+            command.downgrade(
+                Config(str(REPO_ROOT / "alembic.ini")),
+                "0010_interview_configuration",
+            )
+            with engine.connect() as connection:
+                assert not inspect(connection).has_table("interview_invitations")
+                assert not inspect(connection).has_table("invitation_audit_events")
+                assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
+                    "0010_interview_configuration"
+                )
         finally:
             engine.dispose()
     finally:
