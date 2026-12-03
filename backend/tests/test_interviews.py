@@ -94,12 +94,16 @@ def test_session_crud_tenant_isolation_and_rbac(client, db, synthetic_pdf):
     job_id, candidate_id = _foundation(client, owner, synthetic_pdf)
 
     created = _create_session(client, owner, job_id, candidate_id)
-    assert created.status_code == 201
+    assert created.status_code == 201, created.text
     detail = created.json()
     assert detail["configuration_version"] == 2
     assert detail["resume_version_number"] == 1
     assert detail["interviewers"][0]["user_id"] == owner_profile["id"]
     assert detail["status"] == "draft"
+    assert detail["interview_type"] == "technical"
+    assert detail["difficulty"] == "standard"
+    assert detail["competency_ids"] == []
+    assert detail["max_follow_up_questions"] == 3
 
     session_id = detail["id"]
     listed = client.get("/api/v1/interviews", headers=owner)
@@ -119,6 +123,50 @@ def test_session_crud_tenant_isolation_and_rbac(client, db, synthetic_pdf):
     membership.role = Role.reviewer
     db.commit()
     assert _create_session(client, owner, job_id, candidate_id).status_code == 403
+
+
+def test_interview_configuration_scopes_question_generation(client, synthetic_pdf):
+    owner, _ = _register(client, "scope-owner@example.com", "Scoped Interview Org")
+    job_id, candidate_id = _foundation(client, owner, synthetic_pdf)
+    criteria = client.get(f"/api/v1/jobs/{job_id}/criteria", headers=owner).json()["criteria"]
+    python_criterion = next(item for item in criteria if item["name"] == "Python")
+
+    created = client.post(
+        "/api/v1/interviews",
+        headers=owner,
+        json={
+            "job_id": job_id,
+            "candidate_id": candidate_id,
+            "stage": "Focused technical screen",
+            "interview_type": "mixed",
+            "difficulty": "advanced",
+            "competency_ids": [python_criterion["id"]],
+            "max_follow_up_questions": 2,
+            "timezone": "Asia/Kolkata",
+            "duration_minutes": 45,
+            "interviewer_ids": [],
+        },
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    assert session["interview_type"] == "mixed"
+    assert session["difficulty"] == "advanced"
+    assert session["competency_ids"] == [python_criterion["id"]]
+    assert session["max_follow_up_questions"] == 2
+
+    generated = client.post(
+        f"/api/v1/interviews/{session['id']}/questions/generate", headers=owner
+    )
+    assert generated.status_code == 201
+    detail = client.get(f"/api/v1/interviews/{session['id']}", headers=owner).json()
+    assert [item["criterion_name"] for item in detail["questions"]] == ["Python"]
+
+    invalid = client.patch(
+        f"/api/v1/interviews/{session['id']}",
+        headers=owner,
+        json={"competency_ids": ["not-a-job-criterion"]},
+    )
+    assert invalid.status_code == 422
 
 
 def test_interviewer_membership_validation(client, synthetic_pdf):
