@@ -25,6 +25,7 @@ import { EvidenceStateBadge } from "../components/EvidenceStateBadge";
 import { InterviewAnswerEvidenceSection } from "../components/InterviewAnswerEvidenceSection";
 import { InterviewSummarySection } from "../components/InterviewSummarySection";
 import { InterviewTranscriptSection } from "../components/InterviewTranscriptSection";
+import { InterviewInvitationSection } from "../components/InterviewInvitationSection";
 
 export function InterviewDetailPage() {
   const { sessionId = "" } = useParams();
@@ -156,7 +157,9 @@ export function InterviewDetailPage() {
       </div>
     );
   const session = detail.data;
-  const activeConsent = session.consents.find((item) => !item.revoked_at);
+  const activeConsent = session.consents.find(
+    (item) => item.decision === "accepted" && !item.revoked_at,
+  );
   const allApproved =
     session.questions.length > 0 &&
     session.questions.every(
@@ -308,6 +311,7 @@ export function InterviewDetailPage() {
           )}
         </article>
       </section>
+      <InterviewInvitationSection sessionId={sessionId} />
       <section className="panel question-workspace">
         <div className="panel-heading">
           <div>

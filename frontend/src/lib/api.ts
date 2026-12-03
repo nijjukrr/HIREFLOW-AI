@@ -277,6 +277,10 @@ export type InterviewSummary = {
   resume_version_id: string;
   resume_version_number: number;
   stage: string;
+  interview_type: "technical" | "behavioral" | "competency" | "mixed";
+  difficulty: "foundational" | "standard" | "advanced";
+  competency_ids: string[];
+  max_follow_up_questions: number;
   status: InterviewStatus;
   scheduled_at: string | null;
   timezone: string;
@@ -324,7 +328,12 @@ export type InterviewDetail = InterviewSummary & {
     consent_type: string;
     notice_version: string;
     confirmation_method: string;
-    recorded_by: string;
+    decision: "accepted" | "declined" | "revoked";
+    source: "candidate_self_service" | "recruiter_attested";
+    notice_id: string | null;
+    invitation_id: string | null;
+    candidate_attested_at: string | null;
+    recorded_by: string | null;
     consented_at: string;
     revoked_at: string | null;
     revoked_by: string | null;
@@ -352,6 +361,43 @@ export type InterviewDetail = InterviewSummary & {
     created_at: string;
   }>;
   questions: InterviewQuestion[];
+};
+
+export type InterviewInvitation = {
+  id: string;
+  status: "pending" | "redeemed" | "accepted" | "declined" | "revoked" | "expired";
+  destination_email_masked: string;
+  consent_notice_version: string;
+  expires_at: string;
+  redeemed_at: string | null;
+  invitation_accepted_at: string | null;
+  invitation_declined_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  notification_status: string;
+  invitation_url: string | null;
+};
+
+export type CandidateInterview = {
+  organization_name: string;
+  candidate_display_name: string;
+  destination_email_masked: string;
+  job_title: string;
+  stage: string;
+  interview_type: string;
+  scheduled_at: string | null;
+  timezone: string;
+  duration_minutes: number | null;
+  invitation_status: string;
+  consent_status: string;
+};
+
+export type ConsentNotice = {
+  version: string;
+  title: string;
+  body: string;
+  purposes: string[];
+  content_checksum: string;
 };
 
 export type QuestionProviderAvailability = {
@@ -610,6 +656,25 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
           ? detail.message
           : "Request failed";
     throw new ApiError(message, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+export async function candidateApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const csrf = sessionStorage.getItem("hireflow_candidate_csrf");
+  const response = await fetch(`${API_URL}/api/v1/candidate-access${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+      ...init.headers,
+    },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ detail: "Request failed" }));
+    throw new ApiError(typeof body.detail === "string" ? body.detail : "Request failed", response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json();

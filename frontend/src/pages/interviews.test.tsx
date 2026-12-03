@@ -45,6 +45,10 @@ const session = {
   candidate_profile_version_id: "profile-1",
   resume_version_number: 3,
   stage: "Technical screen",
+  interview_type: "technical",
+  difficulty: "standard",
+  competency_ids: [],
+  max_follow_up_questions: 3,
   status: "prepared",
   scheduled_at: null,
   timezone: "UTC",
@@ -62,12 +66,15 @@ const session = {
 describe("Interview Intelligence", () => {
   it("renders the empty dashboard and creates a session", async () => {
     let created = false;
+    let submitted: Record<string, unknown> = {};
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/interviews") && init?.method === "POST") {
         created = true;
+        submitted = JSON.parse(String(init.body));
         return Response.json({ ...session, interviewers: [], consents: [], assessment_runs: [], questions: [] }, { status: 201 });
       }
       if (url.endsWith("/interviews")) return Response.json(created ? [session] : []);
+      if (url.endsWith("/jobs/job-1/criteria")) return Response.json({ id: "config-1", job_id: "job-1", version: 1, checksum: "checksum", total_weight: 100, created_at: "2026-12-02T00:00:00Z", criteria: [{ id: "python-key", name: "Python", description: "Python delivery", category: "skill", weight: 100, normalized_weight: 100, is_required: true, terms: ["Python"], related_terms: [], minimum_years: null }] });
       if (url.endsWith("/jobs")) return Response.json([{ id: "job-1", title: "Backend Engineer" }]);
       if (url.endsWith("/candidates")) return Response.json([{ id: "candidate-1", display_name: "Synthetic Candidate", status: "completed", resume_version: 3, updated_at: "2026-12-02T00:00:00Z" }]);
       return Response.json({}, { status: 404 });
@@ -78,8 +85,18 @@ describe("Interview Intelligence", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create your first session" }));
     fireEvent.change(await screen.findByLabelText("Job"), { target: { value: "job-1" } });
     fireEvent.change(screen.getByLabelText("Candidate"), { target: { value: "candidate-1" } });
+    fireEvent.click(await screen.findByLabelText("Python"));
+    fireEvent.change(screen.getByLabelText("Interview type"), { target: { value: "mixed" } });
+    fireEvent.change(screen.getByLabelText("Difficulty"), { target: { value: "advanced" } });
+    fireEvent.change(screen.getByLabelText("Maximum follow-up questions"), { target: { value: "2" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create session" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Created Technical screen for Synthetic Candidate");
+    expect(submitted).toMatchObject({
+      interview_type: "mixed",
+      difficulty: "advanced",
+      competency_ids: ["python-key"],
+      max_follow_up_questions: 2,
+    });
   });
 
   it("generates, edits, approves questions and records consent", async () => {
@@ -94,7 +111,7 @@ describe("Interview Intelligence", () => {
       approved_question_count: approved ? 1 : 0,
       has_active_consent: hasConsent,
       interviewers: [{ id: "assignment-1", user_id: "user-1", full_name: "Recruiter One", email: "recruiter@example.test", assignment_role: "lead", assigned_at: "2026-12-02T00:00:00Z" }],
-      consents: hasConsent ? [{ id: "consent-1", notice_version: "phase-a-v1", confirmation_method: "documented verbal consent", consented_at: "2026-12-02T00:00:00Z", recorded_by_id: "user-1", revoked_at: null, revoked_by_id: null, revocation_reason: null }] : [],
+      consents: hasConsent ? [{ id: "consent-1", decision: "accepted", source: "recruiter_attested", notice_id: null, invitation_id: null, candidate_attested_at: null, notice_version: "phase-a-v1", confirmation_method: "documented verbal consent", consented_at: "2026-12-02T00:00:00Z", recorded_by: "user-1", revoked_at: null, revoked_by: null, revocation_reason: null }] : [],
       assessment_runs: [],
       questions: generated ? [{
         id: "question-1", assessment_run_id: "run-1", criterion_id: "criterion-1", criterion_name: "Python", question_type: "technical", source_gap_state: "demonstrated", supporting_evidence_ids: ["evidence-1"], purpose: "Verify Python experience", rationale: "Verify the resume evidence.", expected_evidence_type: "specific example", original_text: "Describe the Python work shown in your resume.", current_revision_number: revision,

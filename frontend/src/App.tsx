@@ -11,6 +11,7 @@ import { EvaluationDetailPage } from "./pages/EvaluationDetailPage";
 import { SkillGapPage } from "./pages/SkillGapPage";
 import { InterviewDetailPage } from "./pages/InterviewDetailPage";
 import { InterviewsPage } from "./pages/InterviewsPage";
+import { CandidateJoinPage } from "./pages/CandidateJoinPage";
 
 function ProtectedLayout() {
   const { authenticated, loading } = useAuth();
@@ -20,6 +21,6 @@ function ProtectedLayout() {
 }
 
 export function App() {
-  return <Routes><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route element={<ProtectedLayout />}><Route index element={<DashboardPage />} /><Route path="jobs" element={<JobsPage />} /><Route path="jobs/:jobId/criteria" element={<JobCriteriaPage />} /><Route path="candidates" element={<CandidatesPage />} /><Route path="candidates/:candidateId" element={<CandidatesPage />} /><Route path="evaluations" element={<EvaluationsPage />} /><Route path="evaluations/:evaluationId" element={<EvaluationDetailPage />} /><Route path="skill-gaps" element={<SkillGapPage />} /><Route path="interviews" element={<InterviewsPage />} /><Route path="interviews/:sessionId" element={<InterviewDetailPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
+  return <Routes><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/join" element={<CandidateJoinPage />} /><Route element={<ProtectedLayout />}><Route index element={<DashboardPage />} /><Route path="jobs" element={<JobsPage />} /><Route path="jobs/:jobId/criteria" element={<JobCriteriaPage />} /><Route path="candidates" element={<CandidatesPage />} /><Route path="candidates/:candidateId" element={<CandidatesPage />} /><Route path="evaluations" element={<EvaluationsPage />} /><Route path="evaluations/:evaluationId" element={<EvaluationDetailPage />} /><Route path="skill-gaps" element={<SkillGapPage />} /><Route path="interviews" element={<InterviewsPage />} /><Route path="interviews/:sessionId" element={<InterviewDetailPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
 }
 
