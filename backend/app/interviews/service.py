@@ -11,6 +11,7 @@ from backend.app.core.config import get_settings
 from backend.app.db.models import (
     AssessmentReview,
     CandidateEvaluation,
+    ConsentDecision,
     CriterionAssessment,
     EvaluationCriterion,
     EvidenceSpan,
@@ -53,13 +54,16 @@ from backend.app.schemas.interviews import (
 PREPARATION_ENGINE_VERSION = "interview-preparation-v2"
 
 
-def tenant_session_or_404(db: Session, session_id: str, organization_id: str) -> InterviewSession:
-    session = db.scalar(
-        select(InterviewSession).where(
+def tenant_session_or_404(
+    db: Session, session_id: str, organization_id: str, *, for_update: bool = False
+) -> InterviewSession:
+    statement = select(InterviewSession).where(
             InterviewSession.id == session_id,
             InterviewSession.organization_id == organization_id,
         )
-    )
+    if for_update:
+        statement = statement.with_for_update()
+    session = db.scalar(statement)
     if session is None:
         raise HTTPException(status_code=404, detail="Interview session not found")
     return session
@@ -97,7 +101,10 @@ def latest_completed_resume(
 
 
 def active_consent(session: InterviewSession) -> bool:
-    return any(item.revoked_at is None for item in session.consents)
+    if not session.consents:
+        return False
+    latest = max(session.consents, key=lambda item: (item.consented_at, item.id))
+    return latest.decision == ConsentDecision.accepted and latest.revoked_at is None
 
 
 def current_revision(question: InterviewQuestion) -> InterviewQuestionRevision:
@@ -145,6 +152,10 @@ def summary_response(session: InterviewSession) -> InterviewSummaryResponse:
         resume_version_id=session.resume_version_id,
         resume_version_number=session.resume_version.version_number,
         stage=session.stage,
+        interview_type=session.interview_type,
+        difficulty=session.difficulty,
+        competency_ids=list(session.competency_ids),
+        max_follow_up_questions=session.max_follow_up_questions,
         status=session.status,
         scheduled_at=session.scheduled_at,
         timezone=session.timezone,
@@ -211,6 +222,10 @@ def create_session(
     candidate_id: str,
     job_id: str,
     stage: str,
+    interview_type: str,
+    difficulty: str,
+    competency_ids: list[str],
+    max_follow_up_questions: int,
     scheduled_at: datetime | None,
     timezone: str,
     duration_minutes: int | None,
@@ -224,6 +239,9 @@ def create_session(
         raise HTTPException(
             status_code=409, detail="Job requires at least one evaluation criterion"
         )
+    available_competencies = {criterion.criterion_key for criterion in configuration.criteria}
+    if competency_ids and not set(competency_ids).issubset(available_competencies):
+        raise HTTPException(status_code=422, detail="Competency IDs must belong to job criteria")
     resume = latest_completed_resume(db, candidate_id=candidate.id, organization_id=organization_id)
     resolved_interviewers = interviewer_ids or [actor_id]
     for user_id in resolved_interviewers:
@@ -235,6 +253,10 @@ def create_session(
         configuration_id=configuration.id,
         resume_version_id=resume.id,
         stage=stage.strip(),
+        interview_type=interview_type,
+        difficulty=difficulty,
+        competency_ids=competency_ids,
+        max_follow_up_questions=max_follow_up_questions,
         scheduled_at=scheduled_at,
         timezone=timezone.strip(),
         duration_minutes=duration_minutes,
@@ -329,7 +351,13 @@ def generate_questions(
         )
     )
     prepared: list[tuple[EvaluationCriterion, EvidenceState, list[str], str | None]] = []
-    for criterion in session.configuration.criteria:
+    selected_competencies = set(session.competency_ids)
+    scoped_criteria = [
+        criterion
+        for criterion in session.configuration.criteria
+        if not selected_competencies or criterion.criterion_key in selected_competencies
+    ]
+    for criterion in scoped_criteria:
         state, evidence_ids, snippet = _criterion_sources(
             db, session=session, criterion=criterion, evaluation=evaluation
         )
@@ -365,6 +393,10 @@ def generate_questions(
         "requested_provider": provider_name,
         "question_count": resolved_count,
         "focus": plan.focus,
+        "interview_type": session.interview_type,
+        "difficulty": session.difficulty,
+        "competency_ids": session.competency_ids,
+        "max_follow_up_questions": session.max_follow_up_questions,
         "criteria": [
             {
                 "id": criterion.id,
@@ -507,12 +539,13 @@ def ensure_ready(session: InterviewSession) -> None:
 
 
 def revoke_consent(
-    consent: InterviewConsent, *, actor_id: str, reason: str, session: InterviewSession
+    consent: InterviewConsent, *, actor_id: str | None, reason: str, session: InterviewSession
 ) -> None:
     if consent.revoked_at is not None:
         raise HTTPException(status_code=409, detail="Consent is already revoked")
     consent.revoked_at = datetime.now(UTC)
     consent.revoked_by = actor_id
+    consent.decision = ConsentDecision.revoked
     consent.revocation_reason = reason
     if session.status == InterviewStatus.ready:
         session.status = InterviewStatus.prepared

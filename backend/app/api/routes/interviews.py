@@ -157,6 +157,13 @@ def update_interview(
     if not changes:
         raise HTTPException(status_code=422, detail="At least one change is required")
     requested_status = changes.get("status")
+    competency_ids = changes.get("competency_ids")
+    if competency_ids is not None:
+        available = {criterion.criterion_key for criterion in session.configuration.criteria}
+        if competency_ids and not set(competency_ids).issubset(available):
+            raise HTTPException(
+                status_code=422, detail="Competency IDs must belong to job criteria"
+            )
     if requested_status == InterviewStatus.ready:
         ensure_ready(session)
     if requested_status == InterviewStatus.completed:
@@ -264,13 +271,17 @@ def revoke_interview_consent(
     principal: InterviewEditor,
     db: DbSession,
 ) -> ConsentResponse:
-    session = tenant_session_or_404(db, session_id, principal.organization_id)
+    session = tenant_session_or_404(
+        db, session_id, principal.organization_id, for_update=True
+    )
     consent = db.scalar(
-        select(InterviewConsent).where(
+        select(InterviewConsent)
+        .where(
             InterviewConsent.id == consent_id,
             InterviewConsent.session_id == session.id,
             InterviewConsent.organization_id == principal.organization_id,
         )
+        .with_for_update()
     )
     if consent is None:
         raise HTTPException(status_code=404, detail="Consent record not found")
@@ -434,15 +445,6 @@ async def upload_interview_audio(
     file: Annotated[UploadFile, File(...)],
 ) -> AudioAssetResponse:
     session = tenant_session_or_404(db, session_id, principal.organization_id)
-    consent = active_consent_for_session(
-        db, session_id=session.id, organization_id=principal.organization_id
-    )
-    if consent is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Active interview consent is required before uploading audio",
-        )
-
     settings = get_settings()
     raw = await file.read()
     validated = validate_wav_upload(
@@ -452,6 +454,19 @@ async def upload_interview_audio(
         max_size_bytes=settings.max_audio_size_bytes,
         max_duration_seconds=settings.max_audio_duration_seconds,
     )
+
+    # Serialize the final consent check and asset commit with consent revocation.
+    session = tenant_session_or_404(
+        db, session_id, principal.organization_id, for_update=True
+    )
+    consent = active_consent_for_session(
+        db, session_id=session.id, organization_id=principal.organization_id
+    )
+    if consent is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Active interview consent is required before uploading audio",
+        )
 
     asset_id = new_id()
     key = audio_storage_key(principal.organization_id, session.id, asset_id)

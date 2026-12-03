@@ -10,6 +10,10 @@ class InterviewCreate(BaseModel):
     candidate_id: str = Field(min_length=1)
     job_id: str = Field(min_length=1)
     stage: str = Field(min_length=2, max_length=80)
+    interview_type: Literal["technical", "behavioral", "competency", "mixed"] = "technical"
+    difficulty: Literal["foundational", "standard", "advanced"] = "standard"
+    competency_ids: list[str] = Field(default_factory=list, max_length=25)
+    max_follow_up_questions: int = Field(default=3, ge=0, le=10)
     scheduled_at: datetime | None = None
     timezone: str = Field(default="UTC", min_length=1, max_length=80)
     duration_minutes: int | None = Field(default=None, ge=5, le=480)
@@ -20,16 +24,30 @@ class InterviewCreate(BaseModel):
     def unique_interviewers(self) -> "InterviewCreate":
         if len(self.interviewer_ids) != len(set(self.interviewer_ids)):
             raise ValueError("Interviewer IDs must be unique")
+        if len(self.competency_ids) != len(set(self.competency_ids)):
+            raise ValueError("Competency IDs must be unique")
         return self
 
 
 class InterviewUpdate(BaseModel):
     stage: str | None = Field(default=None, min_length=2, max_length=80)
+    interview_type: Literal["technical", "behavioral", "competency", "mixed"] | None = None
+    difficulty: Literal["foundational", "standard", "advanced"] | None = None
+    competency_ids: list[str] | None = Field(default=None, max_length=25)
+    max_follow_up_questions: int | None = Field(default=None, ge=0, le=10)
     scheduled_at: datetime | None = None
     timezone: str | None = Field(default=None, min_length=1, max_length=80)
     duration_minutes: int | None = Field(default=None, ge=5, le=480)
     notes: str | None = Field(default=None, max_length=10_000)
     status: InterviewStatus | None = None
+
+    @model_validator(mode="after")
+    def unique_competencies(self) -> "InterviewUpdate":
+        if self.competency_ids is not None and len(self.competency_ids) != len(
+            set(self.competency_ids)
+        ):
+            raise ValueError("Competency IDs must be unique")
+        return self
 
 
 class InterviewerAssignment(BaseModel):
@@ -62,7 +80,12 @@ class ConsentResponse(BaseModel):
     consent_type: str
     notice_version: str
     confirmation_method: str
-    recorded_by: str
+    decision: str
+    source: str
+    notice_id: str | None
+    invitation_id: str | None
+    candidate_attested_at: datetime | None
+    recorded_by: str | None
     consented_at: datetime
     revoked_at: datetime | None
     revoked_by: str | None
@@ -158,6 +181,10 @@ class InterviewSummaryResponse(BaseModel):
     resume_version_id: str
     resume_version_number: int
     stage: str
+    interview_type: str
+    difficulty: str
+    competency_ids: list[str]
+    max_follow_up_questions: int
     status: InterviewStatus
     scheduled_at: datetime | None
     timezone: str

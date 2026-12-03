@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.app.core.config import get_settings
 from backend.app.db import session as db_session
 from backend.app.db.models import (
+    ConsentDecision,
     InterviewAudioAsset,
     InterviewAudioEvent,
     InterviewAudioStatus,
@@ -158,13 +159,21 @@ def default_transcriber() -> WhisperTinyTranscriber:
 def active_consent_for_session(
     db: Session, *, session_id: str, organization_id: str
 ) -> InterviewConsent | None:
-    return db.scalar(
-        select(InterviewConsent).where(
+    latest = db.scalar(
+        select(InterviewConsent)
+        .where(
             InterviewConsent.session_id == session_id,
             InterviewConsent.organization_id == organization_id,
-            InterviewConsent.revoked_at.is_(None),
         )
+        .order_by(InterviewConsent.consented_at.desc(), InterviewConsent.id.desc())
     )
+    if (
+        latest is None
+        or latest.decision != ConsentDecision.accepted
+        or latest.revoked_at is not None
+    ):
+        return None
+    return latest
 
 
 def audio_storage_key(organization_id: str, session_id: str, asset_id: str) -> str:
