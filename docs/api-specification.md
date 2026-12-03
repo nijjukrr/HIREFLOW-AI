@@ -38,9 +38,30 @@ Uploads are limited by configured byte count, verified by extension, declared me
 
 Criteria reject protected-trait and behavioral-inference terms. Cross-tenant identifiers return 404. A semantic-only match cannot produce a positive finding. Evaluation responses include the criteria checksum, engine/embedding versions, latency, coverage, quality counters, and original/effective states.
 
+## Implemented M4 interview resources
+
+`/api/v1/interviews` now provides organization-scoped session preparation, interviewer assignments,
+consent history, deterministic or optional Gemini question generation, audio upload/transcription,
+answer-evidence review, and versioned interview summaries. The generated OpenAPI document is the
+canonical endpoint inventory.
+
+## Candidate invitation and consent resources
+
+Recruiter invitation management uses `/api/v1/interviews/{session_id}/invitations`, with revoke
+and reissue actions below the invitation ID. Creation returns a fragment-based invitation URL once;
+history responses are sanitized. Owner, admin, and recruiter roles may mutate invitations.
+
+Candidate self-service uses the separate `/api/v1/candidate-access` namespace. Token exchange is a
+POST, then interview/notice reads and invitation decision, consent decision, consent revocation,
+and logout actions are scoped entirely from a short-lived server-side candidate session. Candidate
+credentials never authorize recruiter resources. See `candidate-invitation-consent.md` for the
+security model and complete endpoint list.
+
 ## Planned stable resources
 
-`/applications`, `/skill-gaps`, `/interviews`, `/interviews/{id}/approve`, `/interviews/{id}/join-token`, `/interviews/{id}/report`, `/interviews/{id}/feedback`, `/availability`, `/bookings`, `/workflow-runs`, and `/evaluation-runs`.
+`/applications`, `/interviews/{id}/report`,
+`/interviews/{id}/feedback`, `/availability`, `/bookings`, `/workflow-runs`, and
+`/evaluation-runs`.
 
 Mutating retryable endpoints will accept `Idempotency-Key`. Cursor pagination is used for candidates, audit, and execution history. Candidate join tokens are short-lived, single-purpose, hashed at rest, and never equivalent to recruiter tokens.
 
