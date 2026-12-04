@@ -146,7 +146,16 @@ def create_candidate_invitation(
         notice_version=payload.consent_notice_version,
         request_id=request.state.request_id,
     )
-    return InvitationResponse(**invitation_response(invitation, raw_token=raw_token))
+    resp_data = invitation_response(invitation, raw_token=raw_token)
+    if get_settings().smtp_enabled and invitation.notifications and resp_data.get("invitation_url"):
+        from backend.app.tasks import dispatch_invitation_notification_task
+
+        dispatch_invitation_notification_task.delay(
+            invitation.notifications[-1].id,
+            principal.organization_id,
+            str(resp_data["invitation_url"]),
+        )
+    return InvitationResponse(**resp_data)
 
 
 @recruiter_router.get("/{session_id}/invitations", response_model=list[InvitationResponse])

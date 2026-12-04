@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     gemini_model: str = ""
     gemini_timeout_seconds: int = Field(default=30, ge=1, le=120)
     gemini_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = "noreply@hireflow.local"
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: int = Field(default=15, ge=1, le=120)
+    notification_max_attempts: int = Field(default=3, ge=1, le=10)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
     @field_validator("embedding_model", "embedding_device", "ocr_language")

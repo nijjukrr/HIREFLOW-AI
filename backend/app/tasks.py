@@ -37,3 +37,32 @@ def transcribe_interview_audio_task(self, asset_id: str) -> dict[str, str]:
             max_retries=max(0, settings.audio_max_attempts - 1),
         )
     return result
+
+
+@celery_app.task(name="hireflow.dispatch_invitation_notification", bind=True)
+def dispatch_invitation_notification_task(
+    self, outbox_id: str, organization_id: str, invitation_url: str
+) -> dict[str, str]:
+    from backend.app.db.session import SessionLocal
+    from backend.app.invitations.notifications import (
+        NotificationDeliveryError,
+        dispatch_outbox_notification,
+    )
+
+    with SessionLocal() as db:
+        try:
+            return dispatch_outbox_notification(
+                db,
+                outbox_id=outbox_id,
+                organization_id=organization_id,
+                invitation_url=invitation_url,
+            )
+        except NotificationDeliveryError as exc:
+            if exc.permanent:
+                return {"status": "failed", "outbox_id": outbox_id}
+            countdown = min(600, 2 ** max(0, self.request.retries) * 15)
+            raise self.retry(
+                exc=exc,
+                countdown=countdown,
+                max_retries=max(0, settings.notification_max_attempts - 1),
+            ) from exc
