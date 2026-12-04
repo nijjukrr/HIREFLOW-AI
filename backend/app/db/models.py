@@ -91,10 +91,49 @@ class NotificationStatus(enum.StrEnum):
     failed = "failed"
 
 
+class BookingStatus(enum.StrEnum):
+    proposed = "proposed"
+    confirmed = "confirmed"
+    rescheduled = "rescheduled"
+    cancelled = "cancelled"
+    completed = "completed"
+
+
+class ExperimentStatus(enum.StrEnum):
+    draft = "draft"
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class ExecutionStatus(enum.StrEnum):
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+    retrying = "retrying"
+    cancelled = "cancelled"
+
+
 class InterviewQuestionStatus(enum.StrEnum):
     proposed = "proposed"
     approved = "approved"
     retired = "retired"
+
+
+class LiveInterviewStatus(enum.StrEnum):
+    in_progress = "in_progress"
+    completed = "completed"
+    recovery_required = "recovery_required"
+
+
+class LiveQuestionState(enum.StrEnum):
+    pending = "pending"
+    active = "active"
+    answered = "answered"
+    skipped = "skipped"
+    recovery_required = "recovery_required"
 
 
 class InterviewAudioStatus(enum.StrEnum):
@@ -572,6 +611,15 @@ class InterviewSession(Base):
     invitations: Mapped[list["InterviewInvitation"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    live_runs: Mapped[list["InterviewLiveRun"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    availability_slots: Mapped[list["InterviewAvailabilitySlot"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    bookings: Mapped[list["InterviewBooking"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
 
 
 class InterviewSessionInterviewer(Base):
@@ -682,6 +730,9 @@ class InterviewInvitation(Base):
     notifications: Mapped[list["NotificationOutbox"]] = relationship(
         back_populates="invitation", cascade="all, delete-orphan"
     )
+    bookings: Mapped[list["InterviewBooking"]] = relationship(
+        back_populates="invitation", cascade="all, delete-orphan"
+    )
 
 
 class CandidateAccessSession(Base):
@@ -740,6 +791,109 @@ class InvitationAuditEvent(Base):
     notice_version: Mapped[str | None] = mapped_column(String(40))
     notice_checksum: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InterviewAvailabilitySlot(Base):
+    __tablename__ = "interview_availability_slots"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "session_id", "start_at", "end_at", name="uq_slot_session_time"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    timezone: Mapped[str] = mapped_column(String(80), default="Asia/Kolkata")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    session: Mapped[InterviewSession] = relationship(back_populates="availability_slots")
+    bookings: Mapped[list["InterviewBooking"]] = relationship(back_populates="slot")
+
+
+class InterviewBooking(Base):
+    __tablename__ = "interview_bookings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), index=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    slot_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_availability_slots.id", ondelete="RESTRICT"), index=True
+    )
+    replaces_booking_id: Mapped[str | None] = mapped_column(
+        ForeignKey("interview_bookings.id", ondelete="RESTRICT"), index=True
+    )
+    status: Mapped[BookingStatus] = mapped_column(
+        Enum(BookingStatus, name="booking_status"), index=True
+    )
+    scheduled_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    scheduled_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    timezone: Mapped[str] = mapped_column(String(80), default="Asia/Kolkata")
+    created_by_source: Mapped[str] = mapped_column(String(40))
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by_source: Mapped[str | None] = mapped_column(String(40))
+    cancelled_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    session: Mapped[InterviewSession] = relationship(back_populates="bookings")
+    invitation: Mapped[InterviewInvitation] = relationship(back_populates="bookings")
+    slot: Mapped[InterviewAvailabilitySlot] = relationship(back_populates="bookings")
+    replaces_booking: Mapped["InterviewBooking | None"] = relationship(remote_side=[id])
+    events: Mapped[list["InterviewBookingEvent"]] = relationship(
+        back_populates="booking",
+        cascade="all, delete-orphan",
+        order_by="InterviewBookingEvent.created_at",
+    )
+
+
+class InterviewBookingEvent(Base):
+    __tablename__ = "interview_booking_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), index=True
+    )
+    booking_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_bookings.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(40), index=True)
+    actor_source: Mapped[str] = mapped_column(String(40))
+    actor_id: Mapped[str | None] = mapped_column(String(36))
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    idempotency_digest: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    details: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    booking: Mapped[InterviewBooking] = relationship(back_populates="events")
 
 
 class InterviewAssessmentRun(Base):
@@ -847,6 +1001,87 @@ class InterviewQuestionRevision(Base):
     edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     question: Mapped[InterviewQuestion] = relationship(back_populates="revisions")
+
+
+class InterviewLiveRun(Base):
+    __tablename__ = "interview_live_runs"
+    __table_args__ = (UniqueConstraint("invitation_id", name="uq_live_run_invitation"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_invitations.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    status: Mapped[LiveInterviewStatus] = mapped_column(
+        Enum(LiveInterviewStatus, name="live_interview_status"), index=True
+    )
+    current_position: Mapped[int] = mapped_column(Integer, default=1)
+    approved_question_count: Mapped[int] = mapped_column(Integer)
+    interview_type: Mapped[str] = mapped_column(String(40))
+    difficulty: Mapped[str] = mapped_column(String(20))
+    competency_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    max_follow_up_questions: Mapped[int] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    session: Mapped[InterviewSession] = relationship(back_populates="live_runs")
+    invitation: Mapped[InterviewInvitation] = relationship()
+    questions: Mapped[list["InterviewQuestionProgress"]] = relationship(
+        back_populates="live_run",
+        cascade="all, delete-orphan",
+        order_by="InterviewQuestionProgress.position",
+    )
+
+
+class InterviewQuestionProgress(Base):
+    __tablename__ = "interview_question_progress"
+    __table_args__ = (
+        UniqueConstraint("live_run_id", "question_id", name="uq_live_progress_question"),
+        UniqueConstraint("live_run_id", "position", name="uq_live_progress_position"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    live_run_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_live_runs.id", ondelete="CASCADE"), index=True
+    )
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_questions.id", ondelete="RESTRICT"), index=True
+    )
+    question_revision_id: Mapped[str] = mapped_column(
+        ForeignKey("interview_question_revisions.id", ondelete="RESTRICT"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    question_text: Mapped[str] = mapped_column(Text)
+    state: Mapped[LiveQuestionState] = mapped_column(
+        Enum(LiveQuestionState, name="live_question_state"), index=True
+    )
+    audio_asset_id: Mapped[str | None] = mapped_column(
+        ForeignKey("interview_audio_assets.id", ondelete="SET NULL"), unique=True, index=True
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    recovery_reason: Mapped[str | None] = mapped_column(String(500))
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    live_run: Mapped[InterviewLiveRun] = relationship(back_populates="questions")
+    question: Mapped[InterviewQuestion] = relationship()
+    question_revision: Mapped[InterviewQuestionRevision] = relationship()
+    audio_asset: Mapped["InterviewAudioAsset | None"] = relationship()
 
 
 class InterviewAudioAsset(Base):
@@ -1167,3 +1402,127 @@ class InterviewSummaryRevision(Base):
     edited_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     summary: Mapped[InterviewSummary] = relationship(back_populates="revisions")
+
+
+class EvaluationExperiment(Base):
+    __tablename__ = "evaluation_experiments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    objective: Mapped[str] = mapped_column(Text, default="")
+    dataset_id: Mapped[str] = mapped_column(String(80), default="evaluation-gold")
+    dataset_version: Mapped[str] = mapped_column(String(80))
+    providers: Mapped[list[str]] = mapped_column(JSON)
+    configuration: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    runs: Mapped[list["EvaluationExperimentRun"]] = relationship(
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        order_by="EvaluationExperimentRun.created_at",
+    )
+    events: Mapped[list["EvaluationExperimentEvent"]] = relationship(
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        order_by="EvaluationExperimentEvent.created_at",
+    )
+
+
+class EvaluationExperimentRun(Base):
+    __tablename__ = "evaluation_experiment_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    experiment_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_experiments.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[ExperimentStatus] = mapped_column(
+        Enum(ExperimentStatus, name="experiment_status"), index=True
+    )
+    provider_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    metrics: Mapped[dict | None] = mapped_column(JSON)
+    result_artifact: Mapped[dict | None] = mapped_column(JSON)
+    reproducibility: Mapped[dict] = mapped_column(JSON, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    experiment: Mapped[EvaluationExperiment] = relationship(back_populates="runs")
+
+
+class EvaluationExperimentEvent(Base):
+    __tablename__ = "evaluation_experiment_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    experiment_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_experiments.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(40), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    request_id: Mapped[str | None] = mapped_column(String(80))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    experiment: Mapped[EvaluationExperiment] = relationship(back_populates="events")
+
+
+class WorkflowExecution(Base):
+    __tablename__ = "workflow_executions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    workflow_type: Mapped[str] = mapped_column(String(80), index=True)
+    workflow_name: Mapped[str] = mapped_column(String(160))
+    status: Mapped[ExecutionStatus] = mapped_column(
+        Enum(ExecutionStatus, name="execution_status"), index=True
+    )
+    actor_type: Mapped[str] = mapped_column(String(30))
+    actor_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    related_entities: Mapped[dict] = mapped_column(JSON, default=dict)
+    correlation_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    parent_execution_id: Mapped[str | None] = mapped_column(
+        ForeignKey("workflow_executions.id", ondelete="SET NULL"), index=True
+    )
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    provider_name: Mapped[str | None] = mapped_column(String(80))
+    model_name: Mapped[str | None] = mapped_column(String(160))
+    failure_category: Mapped[str | None] = mapped_column(String(80))
+    error_summary: Mapped[str | None] = mapped_column(String(500))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+    events: Mapped[list["WorkflowExecutionEvent"]] = relationship(
+        back_populates="execution",
+        cascade="all, delete-orphan",
+        order_by="WorkflowExecutionEvent.created_at",
+    )
+
+
+class WorkflowExecutionEvent(Base):
+    __tablename__ = "workflow_execution_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    execution_id: Mapped[str] = mapped_column(
+        ForeignKey("workflow_executions.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(50), index=True)
+    actor_type: Mapped[str] = mapped_column(String(30))
+    actor_id: Mapped[str | None] = mapped_column(String(36))
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    safe_details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    execution: Mapped[WorkflowExecution] = relationship(back_populates="events")

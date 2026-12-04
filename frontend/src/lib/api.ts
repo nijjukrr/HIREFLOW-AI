@@ -6,6 +6,14 @@ export type User = {
   organization_name: string;
   role: string;
 };
+export type AvailabilitySlot = { id: string; session_id: string; start_at: string; end_at: string; timezone: string; available: boolean; cancelled_at: string | null };
+export type InterviewBooking = { id: string; session_id: string; invitation_id: string; candidate_id: string; slot_id: string; replaces_booking_id: string | null; status: "proposed" | "confirmed" | "rescheduled" | "cancelled" | "completed"; scheduled_start: string; scheduled_end: string; timezone: string; cancellation_reason: string | null; created_at: string };
+export type EvaluationLabRun = { id: string; status: "draft" | "running" | "completed" | "failed" | "cancelled"; provider_metadata: Record<string, unknown>; metrics: Record<string, any> | null; reproducibility: Record<string, unknown>; error_message: string | null; latency_ms: number | null; created_at: string };
+export type EvaluationExperiment = { id: string; name: string; description: string; objective: string; dataset_id: string; dataset_version: string; providers: string[]; configuration: Record<string, unknown>; created_at: string; runs: EvaluationLabRun[] };
+export type WorkflowExecutionEvent = { id: string; event_type: string; actor_type: string; actor_id: string | null; attempt: number; safe_details: Record<string, unknown>; created_at: string };
+export type WorkflowExecution = { id: string; workflow_type: string; workflow_name: string; status: "queued" | "running" | "succeeded" | "failed" | "retrying" | "cancelled"; actor_type: string; actor_id: string | null; related_entities: Record<string, unknown>; correlation_id: string | null; parent_execution_id: string | null; retry_count: number; provider_name: string | null; model_name: string | null; failure_category: string | null; error_summary: string | null; started_at: string | null; completed_at: string | null; duration_ms: number | null; created_at: string; events: WorkflowExecutionEvent[] };
+export type ExecutionPage = { items: WorkflowExecution[]; total: number; limit: number; offset: number };
+export type ExecutionSummary = { total: number; queued: number; running: number; succeeded: number; failed: number; retrying: number; cancelled: number };
 
 export type Job = {
   id: string;
@@ -400,6 +408,31 @@ export type ConsentNotice = {
   content_checksum: string;
 };
 
+export type LiveInterviewQuestion = {
+  id: string;
+  position: number;
+  question_text: string | null;
+  state: "pending" | "active" | "answered" | "skipped" | "recovery_required";
+  attempt_count: number;
+  has_recording: boolean;
+  recovery_reason: string | null;
+};
+
+export type LiveInterview = {
+  id: string;
+  status: "in_progress" | "completed" | "recovery_required";
+  current_position: number;
+  approved_question_count: number;
+  interview_type: string;
+  difficulty: string;
+  max_follow_up_questions: number;
+  started_at: string;
+  completed_at: string | null;
+  version: number;
+  questions: LiveInterviewQuestion[];
+  current_question: LiveInterviewQuestion | null;
+};
+
 export type QuestionProviderAvailability = {
   deterministic: boolean;
   gemini_enabled: boolean;
@@ -667,7 +700,7 @@ export async function candidateApi<T>(path: string, init: RequestInit = {}): Pro
     ...init,
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       ...init.headers,
     },
@@ -678,5 +711,26 @@ export async function candidateApi<T>(path: string, init: RequestInit = {}): Pro
   }
   if (response.status === 204) return undefined as T;
   return response.json();
+}
+
+export async function uploadCandidateAudio(
+  progressId: string,
+  recording: Blob,
+  timeoutMs = 45_000,
+): Promise<AudioAsset> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const form = new FormData();
+  form.append("file", recording, `candidate-interview-${Date.now()}.wav`);
+  form.append("progress_id", progressId);
+  try {
+    return await candidateApi<AudioAsset>("/audio", {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 

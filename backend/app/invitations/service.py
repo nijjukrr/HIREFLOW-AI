@@ -58,9 +58,7 @@ def mask_email(email: str) -> str:
 
 def active_consent_for_invitation(invitation: InterviewInvitation) -> InterviewConsent | None:
     matching = [
-        consent
-        for consent in invitation.session.consents
-        if consent.invitation_id == invitation.id
+        consent for consent in invitation.session.consents if consent.invitation_id == invitation.id
     ]
     if not matching:
         return None
@@ -133,9 +131,7 @@ def create_invitation(
     request_id: str | None = None,
 ) -> tuple[InterviewInvitation, str]:
     locked_session = db.scalar(
-        select(InterviewSession)
-        .where(InterviewSession.id == session.id)
-        .with_for_update()
+        select(InterviewSession).where(InterviewSession.id == session.id).with_for_update()
     )
     if locked_session is None:
         raise HTTPException(status_code=404, detail="Interview session not found")
@@ -153,9 +149,7 @@ def create_invitation(
         select(InterviewInvitation)
         .where(
             InterviewInvitation.session_id == session.id,
-            InterviewInvitation.status.in_(
-                [InvitationStatus.pending, InvitationStatus.redeemed]
-            ),
+            InterviewInvitation.status.in_([InvitationStatus.pending, InvitationStatus.redeemed]),
         )
         .with_for_update()
     ).all()

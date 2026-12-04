@@ -1,0 +1,1 @@
+"""Conflict-safe interview scheduling."""

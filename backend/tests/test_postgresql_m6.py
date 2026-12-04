@@ -93,9 +93,7 @@ def _seed_session(session_factory):
         )
         db.add_all([job, candidate])
         db.flush()
-        document = ResumeDocument(
-            organization_id=organization.id, candidate_id=candidate.id
-        )
+        document = ResumeDocument(organization_id=organization.id, candidate_id=candidate.id)
         configuration = EvaluationConfiguration(
             organization_id=organization.id,
             job_id=job.id,
@@ -138,9 +136,7 @@ def _new_invitation(session_factory, interview_id, organization_id, candidate_id
     raw_token = new_secret()
     with session_factory() as db:
         notice = db.scalar(
-            select(ConsentNotice).where(
-                ConsentNotice.version == "interview-processing-v1"
-            )
+            select(ConsentNotice).where(ConsentNotice.version == "interview-processing-v1")
         )
         invitation = InterviewInvitation(
             organization_id=organization_id,
@@ -160,12 +156,13 @@ def _new_invitation(session_factory, interview_id, organization_id, candidate_id
         return invitation.id, raw_token
 
 
-def test_postgresql_0011_upgrade_downgrade_reupgrade(pg_engine):
+def test_postgresql_migration_chain_upgrade_downgrade_reupgrade(pg_engine):
     engine, config = pg_engine
     inspector = inspect(engine)
     assert inspector.has_table("interview_invitations")
     assert inspector.has_table("candidate_access_sessions")
     assert inspector.has_table("invitation_audit_events")
+    assert inspector.has_table("interview_live_runs")
     token_uniques = inspector.get_unique_constraints("interview_invitations")
     assert any("token_digest" in item["column_names"] for item in token_uniques)
 
@@ -174,7 +171,7 @@ def test_postgresql_0011_upgrade_downgrade_reupgrade(pg_engine):
     command.upgrade(config, "head")
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0011_candidate_invites"
+            "0015_execution_audit"
         )
 
 
@@ -202,11 +199,14 @@ def test_postgresql_concurrent_redemption_and_reissue(pg_engine):
         statuses = sorted(item.result(timeout=10) for item in outcomes)
     assert statuses == [200, 410]
     with session_factory() as db:
-        assert db.scalar(
-            select(func.count(CandidateAccessSession.id)).where(
-                CandidateAccessSession.invitation_id == invitation_id
+        assert (
+            db.scalar(
+                select(func.count(CandidateAccessSession.id)).where(
+                    CandidateAccessSession.invitation_id == invitation_id
+                )
             )
-        ) == 1
+            == 1
+        )
 
     second_id, second_token = _new_invitation(
         session_factory, interview_id, organization_id, candidate_id, user_id

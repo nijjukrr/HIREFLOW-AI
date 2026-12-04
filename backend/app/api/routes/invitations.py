@@ -1,7 +1,19 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -12,8 +24,20 @@ from backend.app.db.models import (
     ConsentSource,
     InterviewConsent,
     InterviewInvitation,
+    InterviewQuestionProgress,
     InvitationStatus,
+    LiveInterviewStatus,
+    LiveQuestionState,
     Role,
+)
+from backend.app.interviews.audio import validate_wav_upload
+from backend.app.interviews.audio_ingestion import persist_audio_upload
+from backend.app.interviews.live import (
+    active_candidate_consent,
+    advance_after_question,
+    live_run_for_invitation,
+    start_live_interview,
+    transition_question,
 )
 from backend.app.interviews.service import revoke_consent, tenant_session_or_404
 from backend.app.interviews.transcription import purge_session_audio_and_redact_transcripts
@@ -32,6 +56,7 @@ from backend.app.invitations.service import (
     verify_csrf,
 )
 from backend.app.resumes.storage import PrivateFileStorage
+from backend.app.schemas.interviews import AudioAssetResponse
 from backend.app.schemas.invitations import (
     CandidateConsentResponse,
     CandidateConsentRevoke,
@@ -42,6 +67,9 @@ from backend.app.schemas.invitations import (
     InvitationCreate,
     InvitationResponse,
     InvitationRevoke,
+    LiveInterviewResponse,
+    LiveQuestionResponse,
+    LiveQuestionTransition,
     TokenExchange,
 )
 
@@ -84,10 +112,10 @@ def _tenant_invitation_or_404(
     for_update: bool = False,
 ) -> InterviewInvitation:
     statement = select(InterviewInvitation).where(
-            InterviewInvitation.id == invitation_id,
-            InterviewInvitation.session_id == session_id,
-            InterviewInvitation.organization_id == organization_id,
-        )
+        InterviewInvitation.id == invitation_id,
+        InterviewInvitation.session_id == session_id,
+        InterviewInvitation.organization_id == organization_id,
+    )
     if for_update:
         statement = statement.with_for_update()
     invitation = db.scalar(statement)
@@ -138,10 +166,7 @@ def list_candidate_invitations(
         )
         .order_by(InterviewInvitation.created_at.desc())
     ).all()
-    return [
-        InvitationResponse(**invitation_response(item))
-        for item in invitations
-    ]
+    return [InvitationResponse(**invitation_response(item)) for item in invitations]
 
 
 @recruiter_router.post(
@@ -252,6 +277,43 @@ def _require_csrf(
 
 
 CandidateMutation = Annotated[CandidatePrincipal, Depends(_require_csrf)]
+
+
+def _live_response(run) -> LiveInterviewResponse:
+    ordered = sorted(run.questions, key=lambda item: item.position)
+    visible = []
+    current = None
+    for item in ordered:
+        is_current = item.state in {
+            LiveQuestionState.active,
+            LiveQuestionState.recovery_required,
+        }
+        response = LiveQuestionResponse(
+            id=item.id,
+            position=item.position,
+            question_text=None if item.state == LiveQuestionState.pending else item.question_text,
+            state=item.state.value,
+            attempt_count=item.attempt_count,
+            has_recording=item.audio_asset_id is not None,
+            recovery_reason=item.recovery_reason,
+        )
+        visible.append(response)
+        if is_current:
+            current = response
+    return LiveInterviewResponse(
+        id=run.id,
+        status=run.status.value,
+        current_position=run.current_position,
+        approved_question_count=run.approved_question_count,
+        interview_type=run.interview_type,
+        difficulty=run.difficulty,
+        max_follow_up_questions=run.max_follow_up_questions,
+        started_at=run.started_at,
+        completed_at=run.completed_at,
+        version=run.version,
+        questions=visible,
+        current_question=current,
+    )
 
 
 @candidate_router.post("/exchange", response_model=CandidateExchangeResponse)
@@ -463,6 +525,144 @@ def candidate_consent_revocation(
         candidate_attested_at=consent.candidate_attested_at,
         revoked_at=consent.revoked_at,
     )
+
+
+@candidate_router.post(
+    "/live/start", response_model=LiveInterviewResponse, status_code=status.HTTP_201_CREATED
+)
+def candidate_live_start(
+    request: Request, principal: CandidateMutation, db: DbSession
+) -> LiveInterviewResponse:
+    return _live_response(
+        start_live_interview(db, principal.invitation, request_id=request.state.request_id)
+    )
+
+
+@candidate_router.get("/live", response_model=LiveInterviewResponse)
+def candidate_live_status(principal: CandidateAccess, db: DbSession) -> LiveInterviewResponse:
+    invitation = principal.invitation
+    if invitation.status != InvitationStatus.accepted:
+        raise HTTPException(status_code=409, detail="The invitation has not been accepted")
+    if active_candidate_consent(db, invitation) is None:
+        raise HTTPException(status_code=409, detail="Active candidate consent is required")
+    run = live_run_for_invitation(db, invitation)
+    if run is None:
+        raise HTTPException(status_code=404, detail="The live interview has not started")
+    return _live_response(run)
+
+
+@candidate_router.post("/live/transition", response_model=LiveInterviewResponse)
+def candidate_live_transition(
+    payload: LiveQuestionTransition,
+    request: Request,
+    principal: CandidateMutation,
+    db: DbSession,
+) -> LiveInterviewResponse:
+    return _live_response(
+        transition_question(
+            db,
+            principal.invitation,
+            progress_id=payload.progress_id,
+            action=payload.action,
+            reason=payload.reason,
+            request_id=request.state.request_id,
+        )
+    )
+
+
+@candidate_router.post(
+    "/audio", response_model=AudioAssetResponse, status_code=status.HTTP_202_ACCEPTED
+)
+async def candidate_audio_upload(
+    request: Request,
+    principal: CandidateMutation,
+    db: DbSession,
+    file: Annotated[UploadFile, File(...)],
+    progress_id: Annotated[str, Form(min_length=36, max_length=36)],
+) -> AudioAssetResponse:
+    invitation = principal.invitation
+    if invitation.status != InvitationStatus.accepted:
+        raise HTTPException(status_code=409, detail="Accept the invitation before recording audio")
+    consent = db.scalar(
+        select(InterviewConsent).where(
+            InterviewConsent.invitation_id == invitation.id,
+            InterviewConsent.decision == ConsentDecision.accepted,
+            InterviewConsent.revoked_at.is_(None),
+        )
+    )
+    if consent is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Active candidate consent is required before recording audio",
+        )
+    settings = get_settings()
+    validated = validate_wav_upload(
+        filename=file.filename,
+        content_type=file.content_type,
+        content=await file.read(),
+        max_size_bytes=settings.max_audio_size_bytes,
+        max_duration_seconds=settings.max_audio_duration_seconds,
+    )
+    session = tenant_session_or_404(
+        db, invitation.session_id, invitation.organization_id, for_update=True
+    )
+    consent = db.scalar(
+        select(InterviewConsent).where(
+            InterviewConsent.id == consent.id,
+            InterviewConsent.decision == ConsentDecision.accepted,
+            InterviewConsent.revoked_at.is_(None),
+        )
+    )
+    if consent is None:
+        raise HTTPException(status_code=409, detail="Candidate consent is no longer active")
+    run = live_run_for_invitation(db, invitation, for_update=True)
+    if run is None or run.status == LiveInterviewStatus.completed:
+        raise HTTPException(status_code=409, detail="No active live interview exists")
+    progress = db.scalar(
+        select(InterviewQuestionProgress)
+        .where(
+            InterviewQuestionProgress.id == progress_id,
+            InterviewQuestionProgress.live_run_id == run.id,
+            InterviewQuestionProgress.organization_id == invitation.organization_id,
+        )
+        .with_for_update()
+    )
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Active interview question not found")
+    if progress.state != LiveQuestionState.active:
+        raise HTTPException(
+            status_code=409,
+            detail="Audio can only be submitted for the active question",
+        )
+
+    def mark_answered(asset) -> None:
+        now = datetime.now(UTC)
+        progress.state = LiveQuestionState.answered
+        progress.audio_asset_id = asset.id
+        progress.answered_at = now
+        progress.attempt_count += 1
+        advance_after_question(run, progress, now=now)
+        record_event(
+            db,
+            invitation,
+            "live_question_answered",
+            actor_source="candidate",
+            actor_id=None,
+            request_id=request.state.request_id,
+        )
+
+    asset = persist_audio_upload(
+        db,
+        session=session,
+        consent=consent,
+        validated=validated,
+        # Candidate identities are invitation-scoped rather than user rows. Retain the session
+        # creator as the accountable database actor while the event records candidate submission.
+        uploaded_by=session.created_by,
+        event_message="Candidate audio validated and queued for local Whisper Tiny transcription.",
+        before_commit=mark_answered,
+    )
+    return AudioAssetResponse.model_validate(asset)
 
 
 @candidate_router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

@@ -66,6 +66,22 @@ Hugging Face cache, and sufficient memory.
 On 2 December 2026 this smoke test passed on CPU inside the semantic Docker image using the real
 model and the persistent Compose Hugging Face cache. No fallback provider was involved.
 
+## BGE and MiniLM comparison
+
+The comparison runner evaluates both real providers on the same versioned cases and records the
+dataset, model identifiers, execution timestamp, retrieval metrics, state metrics and relevant
+configuration. It aborts on model-loading failure and never substitutes deterministic embeddings.
+
+Run it in an environment with the `semantic` dependencies and model cache/network access:
+
+```powershell
+python -m backend.app.evaluations.model_comparison --providers bge minilm --device cpu --output artifacts/embedding-comparison.json
+```
+
+On 4 December 2026 the host attempt was **not executed successfully** because
+`sentence-transformers` was not installed. No BGE-versus-MiniLM result or superiority claim was
+recorded. Deterministic tests validate only comparison plumbing and report structure.
+
 ## Limitations
 
 This is a small developer regression benchmark, not evidence of real-world hiring accuracy. Its

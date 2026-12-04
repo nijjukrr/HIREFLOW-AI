@@ -1,5 +1,7 @@
 import { AlertCircle, Calendar, CheckCircle2, Clock3, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CandidateLiveInterview } from "../components/CandidateLiveInterview";
+import { CandidateScheduling } from "../components/CandidateScheduling";
 import { ApiError, candidateApi, type CandidateInterview, type ConsentNotice } from "../lib/api";
 
 type Step = "loading" | "ready" | "error";
@@ -73,6 +75,8 @@ export function CandidateJoinPage() {
     <section className="join-details" aria-labelledby="interview-details"><h2 id="interview-details">{interview.job_title}</h2><div><span><Calendar size={16} />{interview.scheduled_at ? new Date(interview.scheduled_at).toLocaleString() : "Schedule to be confirmed"}</span><span><Clock3 size={16} />{interview.duration_minutes ? `${interview.duration_minutes} minutes` : "Duration to be confirmed"}</span></div><p>{interview.stage} · {interview.interview_type} · {interview.timezone}</p></section>
     <section className="join-decision"><h2>Interview invitation</h2><p>Accepting the invitation does not grant recording or AI-processing consent.</p>{!accepted && !declined ? <div className="join-actions"><button disabled={busy} className="primary-button" onClick={() => decideInvitation("accepted")}>Accept invitation</button><button disabled={busy} className="secondary-button" onClick={() => decideInvitation("declined")}>Decline invitation</button></div> : <p className="decision-status"><CheckCircle2 size={17} />Invitation {interview.invitation_status}</p>}</section>
     {accepted && <section className="consent-notice" aria-labelledby="consent-title"><p className="eyebrow">Notice {notice.version}</p><h2 id="consent-title">{notice.title}</h2><p>{notice.body}</p><ul>{notice.purposes.map((purpose) => <li key={purpose}>{purpose}</li>)}</ul><p><strong>Your choice:</strong> You may decline without declining the interview or affecting candidate scoring. Ask the recruiter about an alternative arrangement. You may later revoke consent; this stops future consent-dependent processing and applies existing deletion and redaction rules.</p>{interview.consent_status === "not_recorded" ? <div className="join-actions"><button disabled={busy} className="primary-button" onClick={() => decideConsent("accepted")}>Accept consent</button><button disabled={busy} className="secondary-button" onClick={() => decideConsent("declined")}>Decline consent</button></div> : <div className="consent-status"><p className="decision-status">Consent {interview.consent_status}</p>{interview.consent_status === "accepted" && <button disabled={busy} className="danger-button" onClick={revokeConsent}>Revoke consent</button>}</div>}</section>}
+    {accepted && <CandidateScheduling />}
+    {accepted && interview.consent_status === "accepted" && <CandidateLiveInterview />}
     {error && <p className="form-error" role="alert">{error}</p>}
     <footer>HireFlow AI supports human-led interview preparation. It does not make hiring decisions.</footer>
   </div></main>;

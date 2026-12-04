@@ -75,3 +75,34 @@ class CandidateConsentResponse(BaseModel):
 
 class CandidateConsentRevoke(BaseModel):
     reason: str = Field(min_length=2, max_length=500)
+
+
+class LiveQuestionResponse(BaseModel):
+    id: str
+    position: int
+    question_text: str | None
+    state: str
+    attempt_count: int
+    has_recording: bool
+    recovery_reason: str | None
+
+
+class LiveInterviewResponse(BaseModel):
+    id: str
+    status: str
+    current_position: int
+    approved_question_count: int
+    interview_type: str
+    difficulty: str
+    max_follow_up_questions: int
+    started_at: datetime
+    completed_at: datetime | None
+    version: int
+    questions: list[LiveQuestionResponse]
+    current_question: LiveQuestionResponse | None
+
+
+class LiveQuestionTransition(BaseModel):
+    progress_id: str = Field(min_length=36, max_length=36)
+    action: Literal["skip", "recovery", "retry"]
+    reason: str | None = Field(default=None, max_length=500)

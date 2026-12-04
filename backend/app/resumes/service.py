@@ -16,6 +16,7 @@ from backend.app.db.models import (
     ResumeVersion,
 )
 from backend.app.db.session import SessionLocal
+from backend.app.execution_audit import finish_execution, start_execution
 from backend.app.resumes.extraction import extract_candidate_profile, iter_profile_evidence
 from backend.app.resumes.parsers import ResumeParseError, parse_resume
 from backend.app.resumes.storage import PrivateFileStorage
@@ -25,10 +26,7 @@ def storage_key_for(
     organization_id: str, resume_version_id: str, content_hash: str, extension: str
 ) -> str:
     return str(
-        PurePosixPath(organization_id)
-        / content_hash[:2]
-        / resume_version_id
-        / f"source{extension}"
+        PurePosixPath(organization_id) / content_hash[:2] / resume_version_id / f"source{extension}"
     )
 
 
@@ -142,8 +140,29 @@ def run_eager_pipeline(
 
 def run_worker_attempt(resume_version_id: str, task: Task) -> dict[str, str]:
     with SessionLocal() as db:
+        version = db.get(ResumeVersion, resume_version_id)
+        execution = (
+            start_execution(
+                db,
+                organization_id=version.organization_id,
+                workflow_type="resume_ingestion",
+                workflow_name="Resume parsing and profile extraction",
+                actor_type="system",
+                actor_id=None,
+                correlation_id=getattr(task.request, "id", None),
+                related_entities={"resume_version_id": resume_version_id},
+                retry_count=int(getattr(task.request, "retries", 0)),
+            )
+            if version is not None
+            else None
+        )
+        if execution is not None:
+            db.commit()
         try:
             process_resume_version(db, resume_version_id)
+            if execution is not None:
+                finish_execution(db, execution, succeeded=True)
+                db.commit()
             return {"resume_version_id": resume_version_id, "status": "completed"}
         except Exception as exc:
             db.rollback()
@@ -153,6 +172,16 @@ def run_worker_attempt(resume_version_id: str, task: Task) -> dict[str, str]:
             code, message, permanent = _safe_error(exc)
             final = permanent or version.attempt_count >= version.max_attempts
             _record_failure(db, version, code, message, final)
+            if execution is not None:
+                finish_execution(
+                    db,
+                    execution,
+                    succeeded=False,
+                    failure_category=code,
+                    error=exc,
+                    details={"retry_queued": not final},
+                )
+                db.commit()
             if not final:
                 task.apply_async(
                     args=[resume_version_id],
@@ -179,4 +208,3 @@ def enqueue_resume_processing(
 
         dispatch = process_resume_task.delay
     dispatch(resume_version_id)
-

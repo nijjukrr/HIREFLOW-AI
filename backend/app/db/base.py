@@ -7,10 +7,18 @@ from backend.app.db.models import (  # noqa: F401
     CriterionAssessment,
     EvaluationConfiguration,
     EvaluationCriterion,
+    EvaluationExperiment,
+    EvaluationExperimentEvent,
+    EvaluationExperimentRun,
     EvidenceSpan,
     InterviewAssessmentRun,
+    InterviewAvailabilitySlot,
+    InterviewBooking,
+    InterviewBookingEvent,
     InterviewConsent,
+    InterviewLiveRun,
     InterviewQuestion,
+    InterviewQuestionProgress,
     InterviewQuestionRevision,
     InterviewSession,
     InterviewSessionInterviewer,
@@ -22,6 +30,8 @@ from backend.app.db.models import (  # noqa: F401
     ResumeProcessingEvent,
     ResumeVersion,
     User,
+    WorkflowExecution,
+    WorkflowExecutionEvent,
 )
 from backend.app.db.session import Base
 

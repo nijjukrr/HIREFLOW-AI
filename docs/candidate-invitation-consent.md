@@ -15,7 +15,13 @@ Accepting an invitation and accepting processing consent are separate actions. D
 5. Redeemed, expired, revoked, or replaced tokens return the same unavailable response. Reissue invalidates earlier pending/redeemed invitations and candidate sessions.
 6. Logout, invitation revocation, and expiry prevent subsequent candidate access.
 
-Token-exchange rate limiting is process-local (10 attempts per source address per minute). A shared Redis-backed limiter is recommended before horizontally scaling the API.
+Token exchange uses an atomic Redis increment with key expiry so counters are shared across API
+workers. Client addresses are SHA-256 hashed before becoming Redis keys. The default is 10 attempts
+per source address per 60 seconds, configurable with
+`CANDIDATE_EXCHANGE_RATE_LIMIT` and `CANDIDATE_EXCHANGE_RATE_WINDOW_SECONDS`. If Redis is
+temporarily unavailable, a bounded process-local limiter preserves basic protection and avoids a
+connection attempt on every request. That fallback is intentionally availability-oriented and is
+weaker across multiple workers, so Redis availability must be monitored in production.
 
 ## Consent notice versioning
 
@@ -39,8 +45,15 @@ Candidate endpoints use only the invitation-derived organization, candidate, and
 - `POST /api/v1/candidate-access/invitation-decision`
 - `GET /api/v1/candidate-access/consent-notice`
 - `POST /api/v1/candidate-access/consent-decision`
+- `POST /api/v1/candidate-access/audio` (accepted invitation and active consent required)
 - `POST /api/v1/candidate-access/consent-revocation`
 - `POST /api/v1/candidate-access/logout`
+
+The candidate join screen captures mono PCM samples only after an explicit Start action, encodes a
+WAV file in the browser, and submits it privately through the invitation-scoped session. The API
+rechecks consent after validation while holding the interview-session lock, then uses the same
+private storage, duplicate protection, bounded task processing and pre-persistence revocation guard
+as recruiter-uploaded audio. Browser microphone behavior still requires real-device QA.
 
 ## Notification outbox
 
@@ -50,7 +63,12 @@ Invitation and queued outbox rows commit in one transaction. The provider-neutra
 
 Apply with `alembic upgrade head`. Downgrade with `alembic downgrade 0010_interview_configuration` only after confirming no invitation/consent data must be retained. The downgrade removes the new tables and consent extension fields; it does not alter earlier interview schemas.
 
-PostgreSQL row-lock behavior, concurrent redemption, and migration downgrade must be verified against an isolated PostgreSQL database before production release. SQLite tests validate behavior and migration structure but are not proof of PostgreSQL concurrency semantics.
+Invitation creation, revoke and reissue serialize on the interview-session row. Redemption locks the
+invitation row. An opt-in PostgreSQL suite uses separate connections to verify one-time redemption,
+session uniqueness, and concurrent replacement behavior. It requires an explicitly isolated test
+database via `TEST_POSTGRES_URL` and `TEST_POSTGRES_ISOLATED=1`. PostgreSQL execution remains a
+release blocker whenever that suite has not actually run; SQLite results are not proof of PostgreSQL
+locking semantics.
 
 ## Privacy and threat notes
 

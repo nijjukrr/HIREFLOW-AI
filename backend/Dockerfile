@@ -14,7 +14,7 @@ RUN if [ "$INSTALL_OCR" = "true" ]; then \
 WORKDIR /app
 COPY pyproject.toml README.md alembic.ini ./
 COPY backend ./backend
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --default-timeout=120 --retries=10 .
 RUN mkdir -p "$HF_HOME" && chown -R hireflow:hireflow /home/hireflow
 
 FROM base AS migration

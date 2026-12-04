@@ -3,7 +3,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from backend.app.api.deps import CurrentPrincipal, DbSession, Principal, require_roles
 from backend.app.core.config import get_settings
@@ -11,9 +10,6 @@ from backend.app.db.models import (
     AnswerFindingState,
     AnswerReviewDecision,
     EvaluationCriterion,
-    InterviewAudioAsset,
-    InterviewAudioEvent,
-    InterviewAudioStatus,
     InterviewConsent,
     InterviewQuestion,
     InterviewQuestionRevision,
@@ -26,7 +22,6 @@ from backend.app.db.models import (
     InterviewTranscriptSegment,
     InterviewTranscriptStatus,
     Role,
-    new_id,
 )
 from backend.app.interviews.answer_evidence import (
     analyze_answer_evidence,
@@ -34,6 +29,7 @@ from backend.app.interviews.answer_evidence import (
     review_answer_finding,
 )
 from backend.app.interviews.audio import validate_wav_upload
+from backend.app.interviews.audio_ingestion import persist_audio_upload
 from backend.app.interviews.service import (
     create_session,
     current_revision,
@@ -54,8 +50,6 @@ from backend.app.interviews.summaries import (
 from backend.app.interviews.transcription import (
     REDACTED_PLACEHOLDER,
     active_consent_for_session,
-    audio_storage_key,
-    enqueue_audio_transcription,
     purge_session_audio_and_redact_transcripts,
 )
 from backend.app.resumes.storage import PrivateFileStorage
@@ -271,9 +265,7 @@ def revoke_interview_consent(
     principal: InterviewEditor,
     db: DbSession,
 ) -> ConsentResponse:
-    session = tenant_session_or_404(
-        db, session_id, principal.organization_id, for_update=True
-    )
+    session = tenant_session_or_404(db, session_id, principal.organization_id, for_update=True)
     consent = db.scalar(
         select(InterviewConsent)
         .where(
@@ -395,8 +387,7 @@ def _segment_response(segment: InterviewTranscriptSegment) -> TranscriptSegmentR
     revs = sorted(segment.revisions, key=lambda r: r.revision_number)
     current = revs[-1]
     is_redacted = (
-        segment.redacted_at is not None
-        or current.status == InterviewTranscriptStatus.redacted
+        segment.redacted_at is not None or current.status == InterviewTranscriptStatus.redacted
     )
     return TranscriptSegmentResponse(
         id=segment.id,
@@ -445,6 +436,16 @@ async def upload_interview_audio(
     file: Annotated[UploadFile, File(...)],
 ) -> AudioAssetResponse:
     session = tenant_session_or_404(db, session_id, principal.organization_id)
+    if (
+        active_consent_for_session(
+            db, session_id=session.id, organization_id=principal.organization_id
+        )
+        is None
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Active interview consent is required before uploading audio",
+        )
     settings = get_settings()
     raw = await file.read()
     validated = validate_wav_upload(
@@ -456,9 +457,7 @@ async def upload_interview_audio(
     )
 
     # Serialize the final consent check and asset commit with consent revocation.
-    session = tenant_session_or_404(
-        db, session_id, principal.organization_id, for_update=True
-    )
+    session = tenant_session_or_404(db, session_id, principal.organization_id, for_update=True)
     consent = active_consent_for_session(
         db, session_id=session.id, organization_id=principal.organization_id
     )
@@ -468,52 +467,16 @@ async def upload_interview_audio(
             detail="Active interview consent is required before uploading audio",
         )
 
-    asset_id = new_id()
-    key = audio_storage_key(principal.organization_id, session.id, asset_id)
-    storage = PrivateFileStorage(settings.private_storage_root)
-    storage.save(key, validated.content)
-
-    asset = InterviewAudioAsset(
-        id=asset_id,
-        organization_id=principal.organization_id,
-        session_id=session.id,
-        consent_id=consent.id,
-        original_filename=validated.filename,
-        media_type=validated.media_type,
-        size_bytes=len(validated.content),
-        duration_seconds=validated.duration_seconds,
-        sample_rate=validated.sample_rate,
-        channels=validated.channels,
-        content_hash=validated.content_hash,
-        storage_key=key,
-        status=InterviewAudioStatus.queued,
-        attempt_count=0,
-        max_attempts=settings.audio_max_attempts,
-        model_name=settings.transcription_model,
-        uploaded_by=principal.user.id,
-    )
-    db.add(asset)
-    db.add(
-        InterviewAudioEvent(
-            organization_id=principal.organization_id,
-            audio_asset_id=asset.id,
-            status=InterviewAudioStatus.queued,
-            attempt=0,
-            message="Audio validated and queued for local Whisper Tiny transcription.",
+    return AudioAssetResponse.model_validate(
+        persist_audio_upload(
+            db,
+            session=session,
+            consent=consent,
+            validated=validated,
+            uploaded_by=principal.user.id,
+            event_message="Audio validated and queued for local Whisper Tiny transcription.",
         )
     )
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        storage.delete(key)
-        raise HTTPException(
-            status_code=409, detail="Duplicate audio file for this session"
-        ) from exc
-
-    enqueue_audio_transcription(asset.id, bind=db.get_bind())
-    db.refresh(asset)
-    return AudioAssetResponse.model_validate(asset)
 
 
 @router.get("/{session_id}/audio", response_model=list[AudioAssetResponse])

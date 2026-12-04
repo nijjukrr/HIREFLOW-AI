@@ -10,6 +10,7 @@ from backend.app.db.models import (
     EvidenceSpan,
     EvidenceState,
 )
+from backend.app.evaluations.embedding import EmbeddingProvider
 from backend.app.evaluations.engine import decide_assessment
 from backend.app.evaluations.quality import LabeledObservation, classification_metrics
 from backend.app.evaluations.retrieval import EvidenceRetriever
@@ -98,10 +99,12 @@ def _spans(case: dict[str, Any]) -> list[EvidenceSpan]:
     ]
 
 
-def run_synthetic_benchmark() -> dict[str, Any]:
-    """Run versioned synthetic cases through retrieval and the real decision engine."""
-    dataset = load_gold_set()
-    retriever = EvidenceRetriever(BenchmarkEmbedding())
+def run_benchmark(
+    embeddings: EmbeddingProvider, dataset: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Run one explicit embedding provider against the versioned decision benchmark."""
+    dataset = dataset or load_gold_set()
+    retriever = EvidenceRetriever(embeddings)
     observations: list[LabeledObservation] = []
     retrieval_counts = {
         name: {"tp": 0, "fp": 0, "fn": 0}
@@ -162,6 +165,7 @@ def run_synthetic_benchmark() -> dict[str, Any]:
 
     metrics: dict[str, Any] = classification_metrics(observations)
     metrics["benchmark_version"] = dataset["version"]
+    metrics["embedding_model"] = embeddings.model_id
     metrics["reproducibility_rate"] = round(reproducible / len(dataset["cases"]), 4)
     metrics["retrieval"] = {}
     for group, counts in retrieval_counts.items():
@@ -178,6 +182,11 @@ def run_synthetic_benchmark() -> dict[str, Any]:
             **counts,
         }
     return metrics
+
+
+def run_synthetic_benchmark() -> dict[str, Any]:
+    """Run deterministic fixtures through retrieval and the real decision engine."""
+    return run_benchmark(BenchmarkEmbedding())
 
 
 if __name__ == "__main__":

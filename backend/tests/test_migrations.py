@@ -1,4 +1,6 @@
 import ast
+import hashlib
+import json
 from pathlib import Path
 
 from alembic import command
@@ -36,8 +38,7 @@ def test_revision_ids_fit_alembic_version_column_and_form_valid_chain():
     assert len(revisions) == len(set(revisions))
     assert sum(down_revision is None for _, down_revision in migrations) == 1
     assert all(
-        down_revision is None or down_revision in revisions
-        for _, down_revision in migrations
+        down_revision is None or down_revision in revisions for _, down_revision in migrations
     )
 
     script = ScriptDirectory.from_config(Config(str(REPO_ROOT / "alembic.ini")))
@@ -104,14 +105,68 @@ def test_alembic_upgrade_head_commits_schema_and_version(tmp_path, monkeypatch):
                 assert inspect(connection).has_table("consent_notices")
                 assert inspect(connection).has_table("notification_outbox")
                 assert inspect(connection).has_table("invitation_audit_events")
+                assert inspect(connection).has_table("interview_live_runs")
+                assert inspect(connection).has_table("interview_question_progress")
+                assert inspect(connection).has_table("interview_availability_slots")
+                assert inspect(connection).has_table("interview_bookings")
+                assert inspect(connection).has_table("interview_booking_events")
+                assert inspect(connection).has_table("evaluation_experiments")
+                assert inspect(connection).has_table("evaluation_experiment_runs")
+                assert inspect(connection).has_table("evaluation_experiment_events")
+                assert inspect(connection).has_table("workflow_executions")
+                assert inspect(connection).has_table("workflow_execution_events")
+                invitation_columns = {
+                    item["name"]: item
+                    for item in inspect(connection).get_columns("interview_invitations")
+                }
+                assert invitation_columns["organization_id"]["nullable"] is False
+                assert invitation_columns["token_digest"]["nullable"] is False
+                assert invitation_columns["revoked_at"]["nullable"] is True
+                invitation_indexes = {
+                    item["name"]
+                    for item in inspect(connection).get_indexes("interview_invitations")
+                }
+                assert "ix_interview_invitations_status" in invitation_indexes
+                assert "ix_interview_invitations_expires_at" in invitation_indexes
+                notice = (
+                    connection.execute(
+                        text(
+                            "SELECT version, title, body, purposes, content_checksum "
+                            "FROM consent_notices WHERE version = :version"
+                        ),
+                        {"version": "interview-processing-v1"},
+                    )
+                    .mappings()
+                    .one()
+                )
+                purposes = json.loads(notice["purposes"])
+                expected_checksum = hashlib.sha256(
+                    (
+                        notice["version"]
+                        + "\n"
+                        + notice["title"]
+                        + "\n"
+                        + notice["body"]
+                        + "\n"
+                        + "\n".join(purposes)
+                    ).encode()
+                ).hexdigest()
+                assert notice["content_checksum"] == expected_checksum
                 assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                    "0011_candidate_invites"
+                    "0015_execution_audit"
                 )
                 assert inspect(connection).has_table("interview_sessions")
                 assert inspect(connection).has_table("interview_question_revisions")
+            command.downgrade(Config(str(REPO_ROOT / "alembic.ini")), "0011_candidate_invites")
+            with engine.connect() as connection:
+                assert not inspect(connection).has_table("interview_live_runs")
+                assert not inspect(connection).has_table("interview_question_progress")
+                assert inspect(connection).has_table("interview_invitations")
+                assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
+                    "0011_candidate_invites"
+                )
             command.downgrade(
-                Config(str(REPO_ROOT / "alembic.ini")),
-                "0010_interview_configuration",
+                Config(str(REPO_ROOT / "alembic.ini")), "0010_interview_configuration"
             )
             with engine.connect() as connection:
                 assert not inspect(connection).has_table("interview_invitations")

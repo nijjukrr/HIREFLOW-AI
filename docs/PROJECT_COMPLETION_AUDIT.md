@@ -1,9 +1,12 @@
 # HireFlow AI project completion audit
 
-Audit date: 3 December 2026  
-Audited commit: `da940b717c209f6201606e5b713b3814028b46a2`  
-Branch: `main`  
-Working tree at audit start: clean
+Audit date: 4 December 2026
+
+Audited base commit: `3382b29ecf10e5a32917028b01e7c3def51bb922`
+
+Branch: `main`
+
+Working tree at audit start: contained preserved, uncommitted M6 security and reliability changes
 
 ## Status vocabulary
 
@@ -36,22 +39,36 @@ These labels are deliberately independent. Code existence is not treated as runt
 | Synthetic evidence benchmark | IMPLEMENTED | TESTED | VERIFIED | Expand to licensed, independently double-reviewed data before external quality claims. |
 | Interview preparation/session management | IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Type, difficulty, scoped competencies and follow-up limit are implemented; migration 0010 is not yet applied to local PostgreSQL. |
 | Deterministic and Gemini question provider boundary | IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Live Gemini requires explicit credentials/configuration and was not called in this audit. |
-| Interview consent and revocation history | IMPLEMENTED | TESTED | VERIFIED | Candidate-facing notice/join flow remains absent. |
+| Interview consent and revocation history | IMPLEMENTED | TESTED | VERIFIED | Candidate self-service invitation, notice, decline and revocation are now implemented; PostgreSQL concurrency remains unverified. |
+| Secure candidate invitation and join | IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Backend, recruiter UI, public join UI and responsive Playwright coverage pass. Live PostgreSQL/Redis verification is outstanding. |
 | Audio upload and Whisper Tiny transcription | IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Current flow is upload/worker based, not a live browser interview; live transcription quality needs a repeatable benchmark. |
 | Answer evidence and recruiter review | IMPLEMENTED | TESTED | VERIFIED | No contextual live follow-up loop. |
 | Interview summaries and revision approval | IMPLEMENTED | TESTED | VERIFIED | No complete interview report/feedback workflow. |
-| Live browser voice interview | NOT STARTED | NOT STARTED | NOT STARTED | Secure invitation, candidate UI, microphone checks, turn control, recovery and scoped follow-ups. |
+| Live browser voice interview | IMPLEMENTED | TESTED | NOT VERIFIED | Persistent approved-question turn control, refresh recovery, consent-gated PCM/WAV capture, private submission and completion now exist. Real microphone, PostgreSQL concurrency and live worker QA remain. No automatic follow-ups are generated. |
 | Scheduling availability and booking | NOT STARTED | NOT STARTED | NOT STARTED | Implement availability, booking, conflict handling and time zones. |
 | Reschedule/cancel/reminders | NOT STARTED | NOT STARTED | NOT STARTED | Implement after the booking transaction model. |
 | Scheduling dashboard | NOT STARTED | NOT STARTED | NOT STARTED | Existing sidebar entry is a disabled placeholder. |
-| AI Evaluation Lab | PARTIALLY IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Backend benchmark exists; model-comparison persistence and UI do not. |
+| AI Evaluation Lab | PARTIALLY IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Backend benchmark and an explicit BGE/MiniLM comparison runner exist; real comparison execution, persistence and UI remain. |
 | Agent execution/audit dashboard | NOT STARTED | NOT STARTED | NOT STARTED | Add real workflow-run records and inspection UI; do not fabricate live data. |
-| Docker Compose environment | IMPLEMENTED | TESTED | VERIFIED | Current API image is large; optimize only after functional completion. |
+| Docker Compose environment | IMPLEMENTED | TESTED | BLOCKED | Compose parses, but the Docker Desktop Linux engine was unavailable during the current audit. Historical container results are not current verification. |
 | CI workflow | IMPLEMENTED | TESTED | PARTIALLY IMPLEMENTED | Browser E2E is configured; the updated GitHub-hosted workflow has not run yet. |
 | Responsive recruiter UI | IMPLEMENTED | TESTED | VERIFIED | Scheduling, evaluation-lab and execution screens remain placeholders. |
 | Repository Playwright E2E suite | IMPLEMENTED | TESTED | VERIFIED | First deterministic M3 journey passes locally in installed Chrome. Add live-stack journeys incrementally. |
 
 ## Actual audit results
+
+Current 4 December results:
+
+- `python -m ruff check backend`: passed.
+- `python -m pytest -ra -o "addopts=--strict-markers"`: 102 passed, 3 skipped.
+- `npm test -- --run`: 30 passed across 12 files.
+- `npm run build`: passed; 1,843 modules transformed with a non-failing bundle-size warning.
+- `npx playwright test`: 5 synthetic browser journeys passed using installed Chrome.
+- `docker compose config --quiet`: passed; Docker runtime access was unavailable.
+- The real BGE/MiniLM comparison runner stopped with its intended explicit error because
+  `sentence-transformers` is not installed on the host. No fallback metrics were produced.
+
+Historical 3 December results follow for traceability:
 
 - `python -m ruff check backend`: passed.
 - `python -m pytest -q`: 89 passed, 2 skipped. The skipped tests are opt-in live provider checks.
@@ -86,14 +103,16 @@ container inference remains historical evidence, not a fresh verification for th
 Core behavior is complete. Remaining work is verification and evidence quality:
 
 1. Extend the new deterministic Playwright journey with a live-stack synthetic resume workflow.
-2. Add a real MiniLM-versus-BGE experiment using identical versioned data.
+2. Execute the implemented MiniLM-versus-BGE runner in a semantic environment and retain its JSON
+   result. The host attempt is blocked by the missing `sentence-transformers` dependency.
 3. Expand the labelled dataset and record adjudication methodology.
 4. Keep live-provider tests opt-in and never substitute mocks silently.
 
 ### M4
 
-1. Build secure candidate invitation/join and consent notice flows.
-2. Add browser microphone/audio checks and a resumable live interview state machine.
+1. Run the implemented candidate invitation/join workflow against isolated PostgreSQL and Redis.
+2. Browser-verify the implemented microphone/WAV flow and persistent approved-question state
+   machine against the migrated Docker stack.
 3. Implement scoped contextual follow-ups using the persisted hard limit.
 4. Benchmark actual Whisper transcription quality and expose uncertainty.
 5. Complete report and recruiter-feedback workflows.

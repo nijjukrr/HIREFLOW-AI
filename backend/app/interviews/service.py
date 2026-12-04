@@ -58,9 +58,9 @@ def tenant_session_or_404(
     db: Session, session_id: str, organization_id: str, *, for_update: bool = False
 ) -> InterviewSession:
     statement = select(InterviewSession).where(
-            InterviewSession.id == session_id,
-            InterviewSession.organization_id == organization_id,
-        )
+        InterviewSession.id == session_id,
+        InterviewSession.organization_id == organization_id,
+    )
     if for_update:
         statement = statement.with_for_update()
     session = db.scalar(statement)

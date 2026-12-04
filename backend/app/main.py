@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import uuid
 
@@ -15,6 +16,14 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("hireflow")
+REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
+
+
+def safe_request_id(value: str | None) -> str:
+    if value and REQUEST_ID_PATTERN.fullmatch(value):
+        return value
+    return str(uuid.uuid4())
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -32,7 +41,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    request_id = safe_request_id(request.headers.get("X-Request-ID"))
     request.state.request_id = request_id
     started = time.perf_counter()
     response = await call_next(request)
@@ -60,4 +69,3 @@ def health() -> dict[str, str]:
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
-

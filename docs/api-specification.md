@@ -52,10 +52,16 @@ and reissue actions below the invitation ID. Creation returns a fragment-based i
 history responses are sanitized. Owner, admin, and recruiter roles may mutate invitations.
 
 Candidate self-service uses the separate `/api/v1/candidate-access` namespace. Token exchange is a
-POST, then interview/notice reads and invitation decision, consent decision, consent revocation,
+POST, then interview/notice reads, invitation decision, consent decision, consent-gated WAV audio
+upload at `POST /audio`, consent revocation,
 and logout actions are scoped entirely from a short-lived server-side candidate session. Candidate
 credentials never authorize recruiter resources. See `candidate-invitation-consent.md` for the
 security model and complete endpoint list.
+
+Persistent live progression uses `POST /candidate-access/live/start`,
+`GET /candidate-access/live`, and `POST /candidate-access/live/transition`. Candidate audio
+includes the server-issued active progress ID. See `live-interview-orchestration.md` for the state
+machine, recovery behavior and confidentiality boundary.
 
 ## Planned stable resources
 

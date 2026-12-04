@@ -316,6 +316,9 @@ def run_transcription_attempt(
             db.commit()
             return {"status": "purged_on_revocation"}
 
+        if asset.status == InterviewAudioStatus.completed:
+            return {"status": "completed"}
+
         if not asset.storage_key:
             asset.status = InterviewAudioStatus.failed
             asset.error_code = "missing_audio_file"

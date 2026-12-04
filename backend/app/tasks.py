@@ -28,5 +28,12 @@ def process_resume_task(self, resume_version_id: str) -> dict[str, str]:
 def transcribe_interview_audio_task(self, asset_id: str) -> dict[str, str]:
     from backend.app.interviews.transcription import run_transcription_attempt
 
-    return run_transcription_attempt(asset_id)
-
+    result = run_transcription_attempt(asset_id)
+    if result.get("status") == "failed":
+        countdown = min(60, 2 ** max(0, self.request.retries) * 5)
+        raise self.retry(
+            exc=RuntimeError("Interview transcription failed"),
+            countdown=countdown,
+            max_retries=max(0, settings.audio_max_attempts - 1),
+        )
+    return result
