@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     smtp_timeout_seconds: int = Field(default=15, ge=1, le=120)
     notification_max_attempts: int = Field(default=3, ge=1, le=10)
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=20, ge=0, le=200)
+    trusted_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
     @field_validator("embedding_model", "embedding_device", "ocr_language")
@@ -69,11 +72,19 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def reject_default_production_secret(self) -> "Settings":
-        if (
-            self.app_env.casefold() == "production"
-            and self.secret_key == "development-only-secret-key-change-me"
-        ):
-            raise ValueError("Production requires an explicit, non-development SECRET_KEY")
+        env = self.app_env.casefold()
+        if env in {"production", "staging"}:
+            if (
+                self.secret_key == "development-only-secret-key-change-me"
+                or len(self.secret_key.strip()) < 32
+            ):
+                raise ValueError(
+                    "Production and staging require a non-default SECRET_KEY of at least 32 chars"
+                )
+        if env == "production" and not self.frontend_base_url.startswith("https://"):
+            raise ValueError("Production FRONTEND_BASE_URL must use https://")
+        if self.smtp_enabled and not self.smtp_host.strip():
+            raise ValueError("SMTP_HOST is required when SMTP_ENABLED is true")
         return self
 
     @field_validator("cors_origins", mode="before")
