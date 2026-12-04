@@ -30,10 +30,6 @@ const activeItems = [
   { to: "/execution-audit", label: "Execution audit", icon: ChartNoAxesCombined },
 ];
 
-const plannedItems = [
-  { label: "AI execution", icon: ChartNoAxesCombined },
-];
-
 export function AppShell({ children }: PropsWithChildren) {
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -61,12 +57,6 @@ export function AppShell({ children }: PropsWithChildren) {
             <NavLink key={item.to} to={item.to} end={item.to === "/"} onClick={() => setOpen(false)}>
               <item.icon size={18} />{item.label}
             </NavLink>
-          ))}
-          <p className="nav-label nav-label-spaced">Intelligence</p>
-          {plannedItems.map((item) => (
-            <button className="planned-link" key={item.label} disabled title="Planned for a later milestone">
-              <item.icon size={18} />{item.label}<span>Soon</span>
-            </button>
           ))}
         </nav>
         <div className="sidebar-footer">
