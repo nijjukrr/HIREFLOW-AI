@@ -100,9 +100,7 @@ def test_digest_only_one_time_redemption_and_safe_outbox(client, db, synthetic_p
     assert replay.json()["detail"] == "Invitation is unavailable"
 
 
-def test_invitation_and_consent_are_separate_and_revocable(
-    client, db, synthetic_pdf, monkeypatch
-):
+def test_invitation_and_consent_are_separate_and_revocable(client, db, synthetic_pdf, monkeypatch):
     headers, _, session_id = _session(client, db, synthetic_pdf, "decision-owner@example.com")
     created = _create_invitation(client, headers, session_id)
     _, csrf = _exchange(client, created["invitation_url"])
@@ -136,13 +134,9 @@ def test_invitation_and_consent_are_separate_and_revocable(
     assert row.recorded_by is None
     assert row.notice_id is not None
 
-    generated = client.post(
-        f"/api/v1/interviews/{session_id}/questions/generate", headers=headers
-    )
+    generated = client.post(f"/api/v1/interviews/{session_id}/questions/generate", headers=headers)
     assert generated.status_code == 201
-    questions = client.get(
-        f"/api/v1/interviews/{session_id}/questions", headers=headers
-    ).json()
+    questions = client.get(f"/api/v1/interviews/{session_id}/questions", headers=headers).json()
     for question in questions:
         approved = client.patch(
             f"/api/v1/interviews/{session_id}/questions/{question['id']}",
@@ -248,9 +242,7 @@ def test_declined_consent_does_not_decline_interview_or_enable_processing(
     assert blocked.status_code == 409
 
 
-def test_live_interview_eligibility_ordering_recovery_and_persistence(
-    client, db, synthetic_pdf
-):
+def test_live_interview_eligibility_ordering_recovery_and_persistence(client, db, synthetic_pdf):
     headers, _, session_id = _session(client, db, synthetic_pdf, "live-owner@example.com")
     created = _create_invitation(client, headers, session_id)
     _, csrf = _exchange(client, created["invitation_url"])
@@ -280,25 +272,19 @@ def test_live_interview_eligibility_ordering_recovery_and_persistence(
     )
 
     client.post(f"/api/v1/interviews/{session_id}/questions/generate", headers=headers)
-    questions = client.get(
-        f"/api/v1/interviews/{session_id}/questions", headers=headers
-    ).json()
+    questions = client.get(f"/api/v1/interviews/{session_id}/questions", headers=headers).json()
     for question in questions:
         client.patch(
             f"/api/v1/interviews/{session_id}/questions/{question['id']}",
             headers=headers,
             json={"status": "approved", "change_note": "M7 synthetic approval"},
         )
-    client.patch(
-        f"/api/v1/interviews/{session_id}", headers=headers, json={"status": "ready"}
-    )
+    client.patch(f"/api/v1/interviews/{session_id}", headers=headers, json={"status": "ready"})
 
     started = client.post("/api/v1/candidate-access/live/start", headers=candidate_headers)
     assert started.status_code == 201
     run = started.json()
-    assert [item["position"] for item in run["questions"]] == list(
-        range(1, len(questions) + 1)
-    )
+    assert [item["position"] for item in run["questions"]] == list(range(1, len(questions) + 1))
     assert run["current_question"]["question_text"]
     assert run["questions"][1]["question_text"] is None
     repeated = client.post("/api/v1/candidate-access/live/start", headers=candidate_headers)
@@ -429,11 +415,15 @@ def test_origin_csrf_session_expiry_and_production_cookie(client, db, synthetic_
 
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("SECRET_KEY", "synthetic-production-secret-key-for-tests")
+    monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.test")
+    monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.test"]')
+    monkeypatch.setenv("TRUSTED_HOSTS", '["testserver"]')
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:password@db/hireflow")
     get_settings.cache_clear()
     try:
         exchanged = client.post(
             "/api/v1/candidate-access/exchange",
-            headers={"Origin": "http://localhost:5173"},
+            headers={"Origin": "https://app.example.test"},
             json={"token": token},
         )
         assert exchanged.status_code == 200
@@ -444,7 +434,7 @@ def test_origin_csrf_session_expiry_and_production_cookie(client, db, synthetic_
             client.post(
                 "/api/v1/candidate-access/invitation-decision",
                 headers={
-                    "Origin": "http://localhost:5173",
+                    "Origin": "https://app.example.test",
                     "X-CSRF-Token": "incorrect-token",
                     "Cookie": cookie,
                 },

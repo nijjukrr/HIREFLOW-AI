@@ -1,0 +1,48 @@
+services:
+  api:
+    ports: !reset []
+    expose:
+      - "8000"
+  web:
+    ports: !reset []
+    expose:
+      - "80"
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      HIREFLOW_DOMAIN: ${HIREFLOW_DOMAIN:?Set HIREFLOW_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${BACKUP_DATABASE_URL:?Set BACKUP_DATABASE_URL}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_MINIMUM_COUNT: ${BACKUP_MINIMUM_COUNT:-3}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    command: ["/opt/hireflow/postgres-backup-loop.sh"]
+    volumes:
+      - ./ops/postgres-backup.sh:/opt/hireflow/postgres-backup.sh:ro
+      - ./ops/postgres-backup-loop.sh:/opt/hireflow/postgres-backup-loop.sh:ro
+      - postgres_backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_backups:

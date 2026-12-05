@@ -2,7 +2,7 @@
 # Replace app.example.com with your actual domain before deploying.
 # Caddy automatically provisions and renews TLS certificates and redirects HTTP -> HTTPS.
 
-app.example.com {
+{$HIREFLOW_DOMAIN:app.example.com} {
 	encode gzip
 
 	header {
@@ -10,6 +10,8 @@ app.example.com {
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), payment=()"
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 		-Server
 	}
 
@@ -18,7 +20,12 @@ app.example.com {
 	}
 
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 120s
+			}
+		}
 	}
 
 	handle /health {

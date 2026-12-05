@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -77,12 +78,13 @@ class Settings(BaseSettings):
             if (
                 self.secret_key == "development-only-secret-key-change-me"
                 or len(self.secret_key.strip()) < 32
+                or "replace" in self.secret_key.casefold()
             ):
                 raise ValueError(
                     "Production and staging require a non-default SECRET_KEY of at least 32 chars"
                 )
-        if env == "production" and not self.frontend_base_url.startswith("https://"):
-            raise ValueError("Production FRONTEND_BASE_URL must use https://")
+        if env in {"production", "staging"} and not self.frontend_base_url.startswith("https://"):
+            raise ValueError("Staging and production FRONTEND_BASE_URL must use https://")
         if self.smtp_enabled and not self.smtp_host.strip():
             raise ValueError("SMTP_HOST is required when SMTP_ENABLED is true")
         return self
@@ -94,8 +96,36 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
+    @field_validator("trusted_hosts", mode="before")
+    @classmethod
+    def parse_trusted_hosts(cls, value: object) -> object:
+        if isinstance(value, str) and not value.startswith("["):
+            return [host.strip() for host in value.split(",") if host.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def validate_network_boundaries(self) -> "Settings":
+        env = self.app_env.casefold()
+        if env in {"staging", "production"}:
+            if not self.trusted_hosts or "*" in self.trusted_hosts:
+                raise ValueError("Staging and production require explicit TRUSTED_HOSTS")
+            host_pattern = re.compile(
+                r"^(?:\*\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
+                r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
+            )
+            if any(not host_pattern.fullmatch(host) for host in self.trusted_hosts):
+                raise ValueError("TRUSTED_HOSTS must contain hostnames without schemes or paths")
+            if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):
+                raise ValueError("Staging and production DATABASE_URL must use PostgreSQL")
+            if "replace" in self.database_url.casefold():
+                raise ValueError("DATABASE_URL contains a placeholder credential")
+            if not self.redis_url.startswith(("redis://", "rediss://")):
+                raise ValueError("Staging and production REDIS_URL must use Redis")
+            if any(not origin.startswith("https://") for origin in self.cors_origins):
+                raise ValueError("Staging and production CORS_ORIGINS must use https://")
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

@@ -6,9 +6,11 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.app.api.router import api_router
 from backend.app.core.config import get_settings
+from backend.app.health import dependency_readiness
 
 settings = get_settings()
 logging.basicConfig(
@@ -17,6 +19,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger("hireflow")
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
+
+
+def allowed_hosts_for_environment() -> list[str]:
+    if settings.app_env.casefold() in {"staging", "production"}:
+        return settings.trusted_hosts
+    return ["*"]
 
 
 def safe_request_id(value: str | None) -> str:
@@ -36,6 +44,10 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=allowed_hosts_for_environment(),
 )
 
 
@@ -66,6 +78,20 @@ async def unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "api"}
+
+
+@app.get("/health/live", tags=["system"])
+def liveness() -> dict[str, str]:
+    return {"status": "ok", "service": "api"}
+
+
+@app.get("/health/ready", tags=["system"])
+def readiness() -> JSONResponse:
+    ready, checks = dependency_readiness()
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ready" if ready else "not_ready", "checks": checks},
+    )
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)

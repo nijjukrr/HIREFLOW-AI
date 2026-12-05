@@ -1,55 +1,91 @@
-# HireFlow AI — Deployment Runbook, Pilot Guide & MVP Readiness (M15–M17)
+# HireFlow AI MVP Readiness and Runbook
 
-## 1. Architecture & Docker Services
-- **Backend (`api`):** FastAPI + SQLAlchemy 2 + Alembic (`0015_execution_audit`, 47 application tables) on port `8000`.
-- **Worker (`worker`):** Celery 5 worker consuming Redis queues for resume parsing, Whisper CPU transcription, and background tasks.
-- **Database (`db`):** PostgreSQL 17 (`postgres:17-alpine`, internal Docker network).
-- **Broker (`redis`):** Redis 8 (`redis:8-alpine`, internal Docker network).
-- **Frontend (`web`):** React + TypeScript + Vite served via Nginx on port `5173`.
-- **Persistent Volumes:**
-  - `hireflow-ai_postgres_data` (PostgreSQL data)
-  - `hireflow-ai_redis_data` (Redis persistence)
-  - `hireflow-ai_resume_data` (private resumes & audio assets)
-  - `hireflow-ai_huggingface_cache` (cached local AI models)
+## Current classification
 
-## 2. AI Model & Provider Truth
-- `BAAI/bge-small-en-v1.5`: Integrated; CPU inference supported.
-- `openai/whisper-tiny`: Integrated; live CPU transcription verified in M13 (`assets=1, segments=1`).
-- `sentence-transformers/all-MiniLM-L6-v2`: Adapter present; live inference not independently benchmarked.
-- `google/flan-t5-small`: Not integrated.
-- Google Gemini: SDK integrated, disabled by default (`GEMINI_ENABLED=false`); deterministic fallback active.
-- **Responsible AI:** No auto-rejection, no hiring scores, no emotion/personality/honesty/accent inference; human review mandatory.
+**DEVELOPMENT READY.** Local code, automated tests and the core synthetic runtime workflow are satisfactory. The product is not yet pilot-deployed: production TLS, secrets, SMTP, monitoring and off-host backups remain external, and current containers predate some uncommitted M18 changes.
 
-## 3. Deployment, Backup & Rollback Runbook (M16)
-- **Build & Migrate:**
-  ```powershell
-  docker compose build api worker web migrate
-  docker compose run --rm migrate
-  docker compose up -d --no-deps api worker web
-  ```
-- **Health Checks:**
-  - API: `GET /health` -> `{"status":"ok","service":"api"}`
-  - Web: `HEAD http://localhost:5173` -> `200 OK`
-  - Redis: `docker compose exec -T redis redis-cli ping` -> `PONG`
-  - Worker: `docker compose exec -T worker celery -A backend.app.tasks.celery_app inspect ping` -> `pong`
-- **Backup & Restore (Verified in M14):**
-  - Backup: `docker compose exec -T db pg_dump -U hireflow -d hireflow -Fc > backup.dump`
-  - Restore: `pg_restore -U hireflow -d hireflow --no-owner --no-privileges < backup.dump`
-- **Rollback:**
-  - Stop `api`/`worker`, restore pre-migration `.dump` if schema rollback is required, or run `alembic downgrade <target_rev>` against a verified backup. Never run `docker compose down -v`.
+## Architecture
 
-## 4. Email Delivery & Staging Prerequisites
-- **Email Limitation:** Local development queues invitation notifications in `notification_outbox`; real email delivery is **not** active until an authorized SMTP provider is configured.
-- **Locally Preparable Config:** `ENV=staging`, `APP_ORIGIN`, `DATABASE_URL`, `REDIS_URL`, `PRIVATE_STORAGE_ROOT`, `GEMINI_ENABLED=false`, backup cron/script, and Celery `inspect ping` health checks.
-- **External Account / Credential Prerequisites:** Production-grade `JWT_SECRET_KEY`, domain & DNS records, HTTPS/TLS termination, authorized SMTP credentials (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`), and external uptime/error alerting.
+- React/TypeScript frontend served by Nginx.
+- FastAPI/SQLAlchemy API and Celery worker.
+- PostgreSQL 17 at Alembic `0015_execution_audit` (48 public tables including `alembic_version`).
+- Redis 8 broker/persistence.
+- Private resume/audio storage and persistent Hugging Face cache.
+- Caddy production overlay exposing only 80/443; data services remain private.
 
-## 5. First-Company Pilot Onboarding (M17)
-1. Provision organization & recruiter admin account (`/register`).
-2. Create job & weighted competency criteria (`/jobs`).
-3. Upload candidate resumes & run evidence evaluation (`/candidates`, `/evaluations`).
-4. Configure interview, generate/approve questions, mark session `ready`, and send candidate invitation (`/interviews`).
-5. Candidate opens `#token=` link, reviews versioned consent notice, accepts consent, completes live interview & audio recording (`/join`).
-6. Recruiter reviews Whisper transcript, answer evidence, and summary (`/interviews/:sessionId`).
+## Development startup
 
-## 6. Launch Recommendation
-**Ready for controlled staging/pilot (2–10 companies)** once staging secrets, TLS, and authorized SMTP credentials are configured.
+```powershell
+docker compose -f compose.yaml build api worker web migrate
+docker compose -f compose.yaml run --rm migrate
+docker compose -f compose.yaml up -d
+```
+
+Never use `docker compose down -v`. Back up first and obtain explicit approval before migrations against an existing database.
+
+## Health checks
+
+```powershell
+Invoke-WebRequest http://localhost:8000/health
+Invoke-WebRequest http://localhost:8000/health/live
+Invoke-WebRequest http://localhost:8000/health/ready
+Invoke-WebRequest http://localhost:5173
+docker exec hireflow-ai-redis-1 redis-cli PING
+docker exec hireflow-ai-worker-1 celery -A backend.app.tasks.celery_app inspect ping
+```
+
+The current running API image exposes `/health` only. Rebuild/redeploy is required before the new liveness/readiness routes become runtime-visible.
+
+## Migration procedure
+
+1. Confirm a verified backup and rollback image.
+2. Validate the migration image against a disposable PostgreSQL 17 instance.
+3. Run the one-shot `migrate` service once.
+4. Confirm `alembic current` before starting API and worker.
+5. Never run migrations independently in both application containers.
+
+## Backup and restore
+
+- `ops/postgres-backup.sh` creates a restrictive, atomic custom-format archive and validates it with `pg_restore --list`.
+- Retention defaults to 14 days while preserving at least three archives.
+- Restore only to a new database first; compare Alembic revision, schema and important counts.
+- Store encrypted copies off host and test restores periodically.
+- The 2026-12-04 isolated drill upgraded 0001–0015, downgraded/re-upgraded 0015, and restored a 48-table archive with matching revision.
+
+## Rollback
+
+1. Stop only affected application services.
+2. Preserve logs and current data.
+3. Roll back to a known image; restore into a separate database before any production replacement.
+4. Use Alembic downgrade only where the migration documents safe reversibility.
+5. Never delete named volumes as a rollback method.
+
+## AI/provider truth
+
+- `BAAI/bge-small-en-v1.5`: integrated; local CPU retrieval executed during runtime evaluation.
+- `openai/whisper-tiny`: integrated; local CPU transcription completed from synthetic WAV.
+- `sentence-transformers/all-MiniLM-L6-v2`: adapter exists; live inference not confirmed.
+- Gemini: provider/SDK exists, disabled by default; no paid live call verified.
+- FLAN-T5: not integrated.
+
+Human review is mandatory. Missing evidence is not proof of missing skill. The application must not infer personality, emotion, honesty, protected traits or a final hiring decision.
+
+## Email
+
+SMTP is disabled by default. Invitations are placed in the notification outbox and expose a development link only to authorized recruiters. Configure an approved sender, credentials, TLS behavior and monitoring in staging; test with synthetic addresses before any candidate delivery.
+
+## Recovery checks
+
+- PostgreSQL: confirm health and `SELECT version_num FROM alembic_version`.
+- Redis: confirm `PONG`; inspect queue backlog without deleting keys.
+- Worker: confirm inspect `pong`, failure behavior and bounded retries.
+- Storage: verify restrictive ownership and shared API/worker mounts.
+- Models: verify cache mount before allowing downloads.
+
+## References
+
+- [Runtime acceptance](M18_11_RUNTIME_ACCEPTANCE_REPORT.md)
+- [Backup and recovery](backup-disaster-recovery.md)
+- [Pilot onboarding](PILOT_ONBOARDING_GUIDE.md)
+- [Known limitations](KNOWN_LIMITATIONS.md)
+- [Staging DNS/TLS](staging-domain-tls.md)
